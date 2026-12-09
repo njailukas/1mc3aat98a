@@ -38,10 +38,12 @@ hand_over() {
 }
 trap 'echo "[ghostai] setup step failed (see above); starting ComfyUI anyway"; hand_over' ERR
 
-# The venv folder name the image uses (.venv-cu132 on the CUDA 13.2 image)
-VENV_NAME=$(sed -n 's|^VENV_DIR="\$COMFYUI_DIR/\(.*\)"|\1|p' /start.sh | head -n 1)
-VENV_NAME="${VENV_NAME:-.venv-cu132}"
+# The venv folder the image's /start.sh uses: the same line, evaluated (COMFYUI_VENV_NAME is set by the image)
+VENV_NAME=$(bash -c "$(grep -m1 '^VENV_NAME=' /start.sh); echo \"\$VENV_NAME\"" 2>/dev/null)
+VENV_NAME="${VENV_NAME:-${COMFYUI_VENV_NAME:-.venv-cu128}}"
+case "$VENV_NAME" in .venv*) ;; *) VENV_NAME=".venv-cu128" ;; esac
 VENV="$COMFY/$VENV_NAME"
+echo "[ghostai] Python environment: $VENV_NAME"
 
 # ---- 1. ComfyUI v0.46.4 ------------------------------------------------------------------------------------------
 if [ ! -d "$COMFY" ]; then
