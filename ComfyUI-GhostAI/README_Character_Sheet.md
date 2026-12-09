@@ -50,7 +50,7 @@ While an angle renders, light flows down the lines into it from the images it's 
 - **View sheet** shows the assembled sheet (uploads, rendered angles and expressions); **Download all** saves every image of the character as a zip.
 
 ### Where it's saved
-`ComfyUI/output/characters/<name>/`: one PNG per angle (`face_profile_left.png`, `body_back.png` …, expressions as `expr_soft_smile.png` …), `sheet.png`, `versions/` (every earlier image) and `character.json` (seeds, rendered angles, what each angle was built from). Every render also shows up in ComfyUI's **Assets** panel, and stays there after you regenerate the angle (it points at the copy in `versions/`). On RunPod this is on your network volume, so it survives a new pod. A deleted character is moved to `output/characters_deleted/`, so it can still be recovered.
+`ComfyUI/output/characters/<name>/`: one PNG per angle (`face_profile_left.png`, `body_back.png` …, expressions as `expr_soft_smile.png` …), `sheet.png`, `versions/` (every earlier image) and `character.json` (seeds, rendered angles, what each angle was built from). Every render also shows up in ComfyUI's **Assets** panel, and stays there after you regenerate the angle (it points at the copy in `versions/`). On RunPod it's kept for your next session only if you use a network volume; without one, use **Download all** before you terminate the pod. A deleted character is moved to `output/characters_deleted/`, so it can still be recovered.
 
 ### Theme
 The **GhostAI Workflow** card (top left) shows the workflow's name (click to rename) and a **Theme** button: *Ghost*, *Dune*, *Amethyst*, *Ocean* or *Moss*. A theme recolours every panel, node and group, and is saved with the workflow.
