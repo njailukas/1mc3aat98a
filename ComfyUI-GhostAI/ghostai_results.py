@@ -25,7 +25,7 @@ def _character_names():
 def _pattern(prefix):
     if not re.fullmatch(r"[A-Za-z0-9_\-]{3,60}", prefix or ""):
         raise ValueError("bad prefix")
-    # "<prefix>_00001_.png", an older "Holly_ghostai_content_00001_.png", and for content the newer
+    # "<prefix>_00001_.png", an older "Mia_ghostai_content_00001_.png", and for content the newer
     # "Mia_00001_.png": only names of saved characters, so other workflows' files ("ComfyUI_00001_.png") never show
     alts = [rf"(?:[A-Za-z0-9\-]{{1,40}}_)?{re.escape(prefix)}"]
     if prefix.startswith("ghostai_content"):
