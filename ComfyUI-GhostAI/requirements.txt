@@ -1,0 +1,5 @@
+# Python packages ComfyUI-GhostAI needs on top of ComfyUI's own requirements
+opencv-python
+mediapipe
+ultralytics
+scikit-image
