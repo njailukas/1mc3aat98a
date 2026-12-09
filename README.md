@@ -24,22 +24,6 @@ Optional settings (Environment variables when you deploy):
 - `GHOSTAI_UPDATE=0`: don't update the node pack on start (by default every start gets the latest fixes).
 - `GHOSTAI_SKIP_MODELS=1`: don't download models (if you bring your own on a network volume).
 
-## Install it yourself
-
-- **ComfyUI v0.46.4** (tested; v0.47.0 breaks the 27B prompt enhancer), a **24 GB GPU**, 64 GB+ RAM, about **60 GB** of disk.
-- Copy `ComfyUI-GhostAI` into `ComfyUI/custom_nodes/`, run `pip install -r ComfyUI/custom_nodes/ComfyUI-GhostAI/requirements.txt`, restart ComfyUI.
-- Load the workflows from `workflows/`.
-- Models (`runpod/start.sh` has the same list):
-
-| Model | Folder | Size |
-|---|---|---|
-| [minimax_h3_image_pruned_int8_convrot.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors) | `models/diffusion_models` | 21 GB |
-| [qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors) | `models/text_encoders` | 15.7 GB |
-| [qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/text_encoders/qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors) (prompt enhancer) | `models/text_encoders` | 17.3 GB |
-| [minimax_h3_image_vae_fp16.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/vae/minimax_h3_image_vae_fp16.safetensors) | `models/vae` | 1.2 GB |
-| [face_yolov8m.pt](https://huggingface.co/Bingsu/adetailer/resolve/main/face_yolov8m.pt) | `models/ultralytics/bbox` | 52 MB |
-| [MMH3-RealismSlider-V1.safetensors](https://civitai.com/models/3014078/mmh3-realism-slider) (recommended, Content Generator) | `models/loras` | 3 MB |
-
 ## Licenses
 
 - **MiniMax H3 Image** is under the [MiniMax H3 Image Community License](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image/blob/main/LICENSE). Read it before you use the results commercially: among other things it needs written permission from MiniMax above USD 1M annual revenue or for hosted services, and it limits use in some regions.

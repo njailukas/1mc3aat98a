@@ -16,7 +16,7 @@
 
 set -uo pipefail
 
-REPO_URL="${GHOSTAI_REPO:-https://github.com/njailukas/GhostAI-H3-Workflows.git}"
+REPO_URL="${GHOSTAI_REPO:-https://github.com/njailukas/1mc3aat98a.git}"
 REPO_BRANCH="${GHOSTAI_BRANCH:-main}"
 COMFY_TAG="v0.46.4"
 ROOT="/workspace/runpod-slim"
@@ -79,6 +79,7 @@ if [ ! -d "$SRC/.git" ]; then
 elif [ "${GHOSTAI_UPDATE:-1}" = "1" ]; then
     echo "[ghostai] checking for node pack updates"
     old=$(git -C "$SRC" rev-parse HEAD)
+    git -C "$SRC" remote set-url origin "$REPO_URL"
     git -C "$SRC" fetch --depth 1 origin "$REPO_BRANCH" && git -C "$SRC" reset --hard FETCH_HEAD >/dev/null
     [ "$old" != "$(git -C "$SRC" rev-parse HEAD)" ] && { echo "[ghostai] node pack updated"; NEED_PIP=1; }
 fi

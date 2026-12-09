@@ -7,4 +7,3 @@ The custom node pack behind the **Ghost AI · H3 Workflows**. Each workflow has 
 - [Character Sheet](README_Character_Sheet.md)
 - [Content Generator](README_Content_Generator.md)
 
-Install: copy this folder into `ComfyUI/custom_nodes/`, run `pip install -r requirements.txt` in ComfyUI's Python environment, restart ComfyUI. Needs ComfyUI v0.46.4 and the models listed in the guides.
