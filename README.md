@@ -15,7 +15,7 @@ Each workflow has a **READ ME** note inside it with a quick start and every opti
 
 1. Open the **Ghost AI · H3 Workflows** template link and press **Deploy**.
 2. Pick a GPU with **24 GB or more** (tested on an RTX PRO 4000 Blackwell; an RTX 4090, L40S or A6000 also works). Keep the template's **100 GB** volume, or attach a network volume of at least 80 GB.
-3. **First start: about 15-25 minutes.** The pod installs ComfyUI, the GhostAI node pack, the workflows and about 56 GB of models. You can follow it in the pod's **Logs**; it ends with `setup done`. Later starts take a minute.
+3. **First start: about 10-20 minutes** (it depends on the download speed; about 7 minutes in our test). The pod installs ComfyUI, the GhostAI node pack, the workflows and about 56 GB of models. You can follow it in the pod's **Logs**; it ends with `setup done`. Later starts take a minute.
 4. Click **Connect → Port 8188** (ComfyUI). Open the **Workflows** panel on the left and start with **1. Ghost H3 Face Builder**.
 
 Everything (models, characters, results) is saved under `/workspace`, so a pod **Stop** keeps it. **Terminate** deletes the pod's volume, so download what you want to keep first, or use a network volume.

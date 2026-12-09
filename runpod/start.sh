@@ -84,6 +84,8 @@ elif [ "${GHOSTAI_UPDATE:-1}" = "1" ]; then
 fi
 mkdir -p "$COMFY/custom_nodes/ComfyUI-GhostAI" "$COMFY/user/default/workflows"
 rsync -a --delete --exclude="__pycache__" "$SRC/ComfyUI-GhostAI/" "$COMFY/custom_nodes/ComfyUI-GhostAI/"
+# a fresh ComfyUI opens its Templates browser over everything: skip that intro (only when there are no settings yet)
+[ -f "$COMFY/user/default/comfy.settings.json" ] || echo '{"Comfy.TutorialCompleted": true}' > "$COMFY/user/default/comfy.settings.json"
 for wf in "$SRC"/workflows/*.json; do
     # added once: a workflow you changed and saved is never overwritten
     [ -f "$COMFY/user/default/workflows/$(basename "$wf")" ] || cp "$wf" "$COMFY/user/default/workflows/"
@@ -127,7 +129,7 @@ if [ "${GHOSTAI_SKIP_MODELS:-0}" != "1" ]; then
     missing=0
     for m in "${MODELS[@]}"; do [ -s "$COMFY/models/${m%%|*}" ] || missing=$((missing + 1)); done
     if [ "$missing" -gt 0 ]; then
-        echo "[ghostai] downloading $missing model file(s), about 56 GB on the first start (10-20 minutes)"
+        echo "[ghostai] downloading $missing model file(s), about 56 GB on the first start (5-15 minutes)"
         free=$(df -BG --output=avail /workspace | tail -n 1 | tr -dc '0-9')
         [ "${free:-0}" -lt 60 ] && echo "[ghostai] WARNING: only ${free} GB free on /workspace; the models need about 56 GB"
         pids=()
