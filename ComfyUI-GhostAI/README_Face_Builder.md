@@ -35,7 +35,7 @@ A front-facing headshot on a plain light-grey backdrop in soft daylight that loo
 The **GhostAI Workflow** card (top left) shows the workflow's name (click to rename) and a **Theme** button: *Ghost*, *Dune*, *Amethyst*, *Ocean* or *Moss*. A theme recolours every panel, node and group, and is saved with the workflow.
 
 ### Setup
-**On RunPod:** deploy the **Ghost AI · H3 Workflows** template. ComfyUI, this node pack, the workflows and every model below are installed for you on the first start. The rest of this section is for installing it yourself.
+**On RunPod:** deploy the Ghost AI template from the RunPod link you received. ComfyUI, this node pack, the workflows and every model below are installed for you on the first start. The rest of this section is for installing it yourself.
 
 - **ComfyUI v0.46.4** (tested). Don't update to v0.47.0 yet: its new GPU-kernel package makes the 27B prompt enhancer write garbage. To go back: `git checkout v0.46.4` and `pip install comfy-kitchen==0.2.41 comfyui-frontend-package==1.59.6`.
 - A **24 GB GPU** (tested on an RTX PRO 4000 Blackwell), 64 GB+ RAM, about **55 GB** of disk for the models.

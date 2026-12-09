@@ -45,7 +45,7 @@ Characters: `ComfyUI/output/characters/<name>/` (shared with the Character Sheet
 The **GhostAI Workflow** card (top left) shows the workflow's name (click to rename) and a **Theme** button: *Ghost*, *Dune*, *Amethyst*, *Ocean* or *Moss*. A theme recolours every panel, node and group, and is saved with the workflow.
 
 ### Setup
-**On RunPod:** deploy the **Ghost AI · H3 Workflows** template. ComfyUI, this node pack, the workflows and every model below are installed for you on the first start. The rest of this section is for installing it yourself.
+**On RunPod:** deploy the Ghost AI template from the RunPod link you received. ComfyUI, this node pack, the workflows and every model below are installed for you on the first start. The rest of this section is for installing it yourself.
 
 **ComfyUI v0.46.4** (tested; v0.47.0 breaks the 27B prompt enhancer, so stay on v0.46.4 for now), a **24 GB GPU**, 64 GB+ RAM, and the custom node pack **ComfyUI-GhostAI** (copy it into `ComfyUI/custom_nodes/` and restart ComfyUI). The pack needs a few Python packages (`pip install -r ComfyUI-GhostAI/requirements.txt`: OpenCV, MediaPipe, Ultralytics, scikit-image) and the face detector `face_yolov8m.pt` ([Bingsu/adetailer](https://huggingface.co/Bingsu/adetailer/resolve/main/face_yolov8m.pt)) in `models/ultralytics/bbox/`. For face detection: `ultralytics` (comes with Impact Subpack) and `models/ultralytics/bbox/face_yolov8m.pt`. Optional, for measuring the head angle: `mediapipe`.
 
