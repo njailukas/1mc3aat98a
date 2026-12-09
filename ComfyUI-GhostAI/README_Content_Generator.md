@@ -39,7 +39,7 @@ Write what you want and pick the frame. The Outfit photo works here too.
 Good to know: the background details and exact pose are a close re-creation, not a pixel copy. Small or blurry photos can be misread (fix a garment with an Outfit photo). Use only photos you have the rights to.
 
 ### Where it's saved
-Characters: `ComfyUI/output/characters/<name>/` (shared with the Character Sheet; on RunPod it's under `/workspace`, so it survives a pod stop). Results: `ComfyUI/output/<character>_<number>.png` (e.g. `Mia_00001_.png`, without metadata, see *Remove metadata*); they also show up in ComfyUI's **Assets** panel.
+Characters: `ComfyUI/output/characters/<name>/` (shared with the Character Sheet; on RunPod it's kept between sessions only on a network volume, so without one download it before you terminate the pod). Results: `ComfyUI/output/<character>_<number>.png` (e.g. `Mia_00001_.png`, without metadata, see *Remove metadata*); they also show up in ComfyUI's **Assets** panel.
 
 ### Theme
 The **GhostAI Workflow** card (top left) shows the workflow's name (click to rename) and a **Theme** button: *Ghost*, *Dune*, *Amethyst*, *Ocean* or *Moss*. A theme recolours every panel, node and group, and is saved with the workflow.
