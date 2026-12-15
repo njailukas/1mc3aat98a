@@ -1,19 +1,17 @@
-"""GhostAI Content Generator: puts a saved character (from the Character Sheet) into new images with MiniMax H3.
+"""GhostAI Content Generator: your saved character (from the Character Sheet) in any real photo, with MiniMax H3.
 
-Two modes:
-  recreate ("From image") - a photo is rebuilt from scratch with the character: studied in detail by the 27B
-             enhancer, then H3 renders a new ~4 MP image from that description with the character's angles
-             (ghostai_recreate.py). Nothing is swapped or reused. Tagged reference photos can replace one part.
-  prompt   - your own prompt, no photo.
-"""
+The 27B enhancer reads the photo in words (camera, framing, pose, expression, outfit, place, light) and H3 makes a whole
+new photo of the character from that description, with the character's angles as references and the photo as a pose
+and light guide (ghostai_recreate.py). The character's face, hair, marks and body come from their references, the
+rest from the photo. This Rebuild replaced the character swap on 2026-12-14 (a swap kept the photo person's build);
+Playground and From prompt were removed the same day."""
 import ctypes
 import json
+import math
 import os
-import random
 import re
 
 import numpy as np
-import torch
 from PIL import Image, ImageDraw, ImageFilter
 
 import comfy.model_management
@@ -22,27 +20,14 @@ import folder_paths
 import nodes
 
 from .ghostai_nodes import _load
-from .ghostai_sheet import EXPRESSIONS, LABELS, SAMPLER, _canvas_like, _from_pil, _to_pil
+from .ghostai_sheet import EXPRESSIONS, LABELS, _canvas_like, _from_pil, _to_pil
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-AREA = 2048 * 2048          # ~4 MP, what H3 is tuned for
-MAX_REFS = 1
-ACTIVE_TAGS = ("outfit",)  # only the Outfit reference is offered (pose/hair/... leaked the reference person; tested 2026-12-04)
-TAGS = {  # tag -> (what the enhancer describes, does H3 see the photo, how much of the person in it is hidden)
-    "outfit": ("every piece of clothing, footwear and jewellery the main person wears: garment types, colours, "
-               "materials, patterns, fit, length and small details", True, "head"),
-    "background": ("the place: setting, objects, furniture, colours, depth, time of day (ignore any person)", True, "head"),
-    "pose": ("the exact body pose: how the head, torso, arms, hands, legs and feet are placed, weight, body angle to "
-             "the camera", True, "head"),
-    "expression": ("the facial expression only: mouth, lips, teeth, eyes, eyebrows, gaze direction, head tilt, mood",
-                   False, None),
-    "hair": ("the hairstyle and hair colour: cut, length, parting, texture, how it is worn, colour", True, "face"),
-    "accessories": ("accessories only: jewellery, glasses, hats, bags, phone, nails, other items worn or held", True, "face"),
-    "lighting": ("the lighting only: light sources, direction, hardness, colour temperature, shadows, mood", True, "head"),
-    "custom": ("what the user asks for in their note", True, "head"),
-}
-TAG_LABEL = {"outfit": "outfit", "background": "background", "pose": "pose", "expression": "facial expression",
-             "hair": "hairstyle and hair colour", "accessories": "accessories", "lighting": "lighting", "custom": "custom"}
+# H3 Image is native at about 16 MP (ComfyUI's own H3 template). At 4 MP (2048 x 2048, used until 2026-12-10) skin
+# came out waxy with a smeared, crackled texture and hair had a crunchy, frizzy edge; at 16 MP the same seed gives real
+# pores, single hairs and lashes and a plain phone-photo look. It costs about 3x the time per take (~110 s vs ~37 s
+# on a 24 GB card).
+AREA = 4096 * 4096
 DIRS = ["front", "three-quarter left", "profile left", "three-quarter right", "profile right", "back"]
 FACE_FOR = {"front": ["face_front"], "three-quarter left": ["face_3q_left", "face_profile_left"],
             "profile left": ["face_profile_left", "face_3q_left"], "three-quarter right": ["face_3q_right", "face_profile_right"],
@@ -52,36 +37,6 @@ BODY_FOR = {"front": ["body_front"], "three-quarter left": ["body_3q_left", "bod
             "profile left": ["body_side_left", "body_3q_left", "body_front"],
             "three-quarter right": ["body_3q_right", "body_side_right", "body_front"],
             "profile right": ["body_side_right", "body_3q_right", "body_front"], "back": ["body_back", "body_front"]}
-ASPECTS = {"photo": None, "1:1": (1, 1), "4:5": (4, 5), "3:4": (3, 4), "2:3": (2, 3), "9:16": (9, 16), "16:9": (16, 9), "3:2": (3, 2)}
-
-READ_SYSTEM = ("Reason in the thinking section first. The visible final content must be exactly one JSON object with the "
-               "keys asked for. Escape double quotes inside strings. Do not output text outside that object.")
-READ_TASK = """You study a photo so that a NEW, original photo can be made from your words alone, inspired by it, with a DIFFERENT person in it. The image model will never see this photo: everything it should take from it must be in your description.
-
-<Picture 1> is the inspiration photo.{ref_intro}
-
-Describe <Picture 1> concretely and completely. Never describe who the main person is: no face shape, facial features, eye colour, skin tone, hair colour, hair length, hairstyle, age, ethnicity or body size, because a different person will be in the new photo. Describe their clothes, pose and expression, which carry over.
-
-Directions are always meant as seen in the image (the viewer's left and right):
-- "front": the face points at the camera.
-- "three-quarter left": the nose points toward the left side of the image, both eyes visible.
-- "profile left": the nose points to the left edge of the image, only one eye visible.
-- "three-quarter right" / "profile right": the same toward the right side of the image.
-- "back": the back of the head (or of the body) faces the camera.
-
-Return one JSON object with these keys (all strings):
-"framing": "face" (head and shoulders only), "upper body" (head to about the waist or hips) or "full body" (down to the knees or further),
-"head": one of the six directions for the main person's head,
-"body": one of the six directions for the main person's torso,
-"expression": the facial expression in detail: mouth, lips, teeth, eyes, eyebrows, where they look, head tilt, mood ("" if the face is not visible),
-"pose": the exact pose: head, torso, arms, hands, legs, what they hold or lean on, sitting/standing/lying, in a few sentences,
-"outfit": every visible piece of clothing, footwear and jewellery with colours, materials, fit, length and details ("nothing" if none),
-"background": the setting in detail: the kind of place, every notable object and piece of furniture and where it is, surfaces and materials, colours, what is in focus or blurred, how far the background is,
-"lighting": every light source, its direction, hardness, colour temperature, the shadows and highlights, the overall mood and colour grade,
-"composition": how the shot is framed: where the person sits in the frame, what the crop cuts off, how much space is around them, the camera distance, height and angle (eye level, from above, from below), lens look (wide phone lens, portrait lens) and depth of field,
-"camera": the kind of photo (phone selfie, mirror selfie, candid snapshot, posed photo, professional shoot ...), image quality, sharpness, grain, flash, filters,
-"others": other people in the image and what they do ("" if none){ref_keys}.
-"""
 
 
 def _parse_json(text):
@@ -117,7 +72,9 @@ def match_expression(text):
         return "expr_laugh"
     if re.search(r"surpris|astonish|shocked|amazed|\bgasp|mouth (open )?in (a |an )?(small |round )*.?o\b", t):
         return "expr_surprised"
-    if re.search(r"\bpout|kiss|pursed|puckered", t):
+    if re.match(r"\s*(the expression is |a |an |it is )?(neutral|relaxed|calm|serious|blank|resting)\b", t):
+        return None
+    if re.search(r"\bpout|kiss|pursed|puckered", t) and not re.search(r"slight(ly)? (pout|purs)|gently pursed", t):
         return "expr_pout"
     if re.search(r"smirk|lopsided|one[- ]sided|half[- ]smile|crooked smile|asymmetric", t):
         return "expr_smirk"
@@ -195,6 +152,24 @@ def _enhancer(name):
     return _CACHE[key]
 
 
+_READS = {}
+
+
+def _read_photo_cached(pe_name, scene):
+    """The 27B enhancer's reading of the photo, kept per photo (the same photo again reads instantly)."""
+    from . import ghostai_recreate as R
+    import hashlib
+    key = pe_name + ":" + hashlib.sha1(np.ascontiguousarray((scene[0, ::4, ::4, :3].cpu().numpy() * 255).astype(np.uint8)).tobytes()).hexdigest()
+    if key not in _READS:
+        read = R.read_photo(_enhancer(pe_name), [scene], _parse_json)
+        if not read:
+            return read
+        if len(_READS) > 32:
+            _READS.clear()
+        _READS[key] = read
+    return _READS[key]
+
+
 def _face_model():
     if "yolo" not in _CACHE:
         from ultralytics import YOLO
@@ -202,10 +177,10 @@ def _face_model():
     return _CACHE["yolo"]
 
 
-def _faces(pil):
+def _faces(pil, conf=0.3):
     """Face boxes (x1, y1, x2, y2), biggest first."""
     try:
-        r = _face_model().predict(pil, conf=0.3, verbose=False)[0]
+        r = _face_model().predict(pil, conf=conf, verbose=False)[0]
         boxes = [tuple(float(v) for v in b) for b in r.boxes.xyxy.cpu().numpy()]
     except Exception as e:  # never fail a render over the mask
         print(f"[GhostAI] face detection failed: {e}")
@@ -261,18 +236,6 @@ def turn_to_dir(r):
     return "front" if abs(r) < 0.3 else f"three-quarter {side}" if abs(r) < 0.95 else f"profile {side}"
 
 
-def turn_words(r):
-    side = "left" if r < 0 else "right"
-    a = abs(r)
-    if a < 0.12:
-        return "facing straight at the camera"
-    if a < 0.3:
-        return f"turned very slightly, the nose pointing a little toward the {side} side of the frame"
-    if a < 0.95:
-        return f"turned three-quarters, the nose pointing toward the {side} side of the frame"
-    return f"in profile, the nose pointing to the {side} edge of the frame"
-
-
 def hide_person(pil, how="head"):
     """Greys out the biggest person's head ("head": face + hair) or just their face ("face"), so H3 can take the pose,
     outfit and background from the photo but never that person's identity. Returns (image, was a face found)."""
@@ -295,6 +258,40 @@ def hide_person(pil, how="head"):
     return Image.composite(grey, pil.convert("RGB"), mask), True, boxes[0]
 
 
+POSE_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task"
+POSE_SHA256 = "64437af838a65d18e5ba7a0d39b465540069bc8aae8308de3e318aad31fcbc7b"
+
+
+def _pose_model():
+    """MediaPipe's pose model (30 MB, finds the person's outline for the pose guide). Used from the pack's models/ folder
+    when it's there; otherwise downloaded once from Google, checked against its checksum, and kept in ComfyUI's models/
+    folder (which a RunPod volume keeps between sessions)."""
+    path = os.path.join(HERE, "models", "pose_landmarker_heavy.task")
+    if os.path.isfile(path):
+        return path
+    path = os.path.join(folder_paths.models_dir, "ghostai", "pose_landmarker_heavy.task")
+    if os.path.isfile(path):
+        return path
+    import hashlib
+    import urllib.request
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".part"
+    print("[GhostAI] downloading the pose model (30 MB, once)...")
+    h = hashlib.sha256()
+    with urllib.request.urlopen(POSE_URL, timeout=60) as r, open(tmp, "wb") as f:
+        while True:
+            b = r.read(1 << 20)
+            if not b:
+                break
+            h.update(b)
+            f.write(b)
+    if h.hexdigest() != POSE_SHA256:
+        os.remove(tmp)
+        raise RuntimeError("the downloaded pose model did not match its checksum")
+    os.replace(tmp, path)
+    return path
+
+
 def _segmenter():
     """MediaPipe pose landmarker with a person mask (optional)."""
     if "seg" not in _CACHE:
@@ -303,7 +300,7 @@ def _segmenter():
             _landmarker()  # loads the bundled GL libs
             from mediapipe.tasks.python import BaseOptions, vision
             opts = vision.PoseLandmarkerOptions(base_options=BaseOptions(
-                model_asset_path=os.path.join(HERE, "models", "pose_landmarker_heavy.task")),
+                model_asset_path=_pose_model()),
                 num_poses=3, output_segmentation_masks=True)
             _CACHE["seg"] = vision.PoseLandmarker.create_from_options(opts)
         except Exception as e:
@@ -352,11 +349,9 @@ def hide_body(pil):
 FIGURE_GROW = 0.012   # the grey figure is grown by this share of the long side: hides the exact body curves, keeps limbs
 
 
-def pose_guide(pil):
-    """The photo with the main person replaced by a flat grey figure of their own outline (grown a little, soft edge):
-    H3 sees exactly where the person is, their pose and how big their head and body are in the frame, but not who
-    they are, their clothes or their exact body shape. Other people become loose grey blobs. Returns (image, True),
-    or (hide_body(pil), False) when no person is found."""
+def person_masks(pil):
+    """(main, others): 0/1 uint8 masks of the photo's people at its own size (the main person with a head-sized ellipse
+    around their face, as hair is often missed), or (None, []) when the pose model finds no one."""
     import cv2
     det = _segmenter()
     rgb = np.ascontiguousarray(np.asarray(pil.convert("RGB")))
@@ -371,7 +366,7 @@ def pose_guide(pil):
             print(f"[GhostAI] person mask failed: {e}")
     masks = sorted((m for m in masks if m.sum() > 0.01 * W * H), key=lambda m: m.sum(), reverse=True)
     if not masks:
-        return hide_body(pil), False
+        return None, []
     k = max(3, int(FIGURE_GROW * max(W, H)))
     disk = lambda n: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (n, n))
     main = masks[0].copy()
@@ -382,10 +377,90 @@ def pose_guide(pil):
         cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
         if cv2.dilate(main, disk(4 * k))[int(min(H - 1, max(0, cy))), int(min(W - 1, max(0, cx)))]:
             cv2.ellipse(main, (int(cx), int(cy - 0.12 * h)), (int(0.62 * w), int(0.75 * h)), 0, 0, 360, 1, -1)
+    return main, masks[1:]
+
+
+# The take check: a face must be found (at this confidence) within FACE_NEAR face sizes of the photo's face, and its head
+# no more than R.HEAD_TOLERANCE bigger than the photo's; otherwise the take is rendered again once (R.head_judge).
+FACE_CONF = 0.5
+FACE_NEAR = 1.5
+# Sampler (2026-12-14): euler_ancestral, like the Onyx H3 text-to-image workflow; same speed as euler.
+SAMPLER = "euler_ancestral"
+
+
+# Headwear (2026-12-14): a headscarf in the photo was drawn half around the character's own bob. The read names
+# headwear only in its own key and the prompt gets one line about it: by default it is taken off (the character's own
+# hair shows, as in the references); a note that names it keeps it, a note that says "no ..." drops it.
+_HEAD_ITEMS = (r"hat|cap|beanie|hood|scarf|headscarf|head ?scarf|head ?wrap|wrap|turban|bandana|headband|hair ?clips?|"
+               r"durag|hijab|headwear|head covering")
+_HEAD_NO = re.compile(r"(no|without|remove|take off|off|lose|drop)[^.,;]{0,25}(" + _HEAD_ITEMS + r")", re.I)
+_HEAD_ANY = re.compile(r"(" + _HEAD_ITEMS + r")", re.I)
+
+
+def headwear_line(headwear, notes):
+    """The prompt line about what is worn on the head ("" when nothing is)."""
+    hw = (headwear or "").strip().rstrip(".")
+    if not hw or hw.lower() in ("none", "nothing", "no"):
+        return ""
+    if notes and _HEAD_ANY.search(notes) and not _HEAD_NO.search(notes):
+        return f"On their head: {hw}. It is worn exactly as described, over their own hair."
+    return ("Nothing is worn on the head: no hat, cap, scarf, wrap, hood or band of any kind, and nothing of one hangs "
+            "beside the head or over the shoulders; their own hair is fully visible.")
+
+
+def _dbg_reset():
+    """Development only: empties output/ghostai_debug/ at the start of a run (when that folder exists)."""
+    d = os.path.join(folder_paths.get_output_directory(), "ghostai_debug")
+    if os.path.isdir(d):
+        for f in os.listdir(d):
+            try:
+                os.remove(os.path.join(d, f))
+            except OSError:
+                pass
+
+
+def _dbg(name, obj):
+    """Development only: the photo read and the prompt are written to output/ghostai_debug/ when that folder exists;
+    otherwise nothing happens."""
+    d = os.path.join(folder_paths.get_output_directory(), "ghostai_debug")
+    if not os.path.isdir(d):
+        return
+    try:
+        p = os.path.join(d, name)
+        if isinstance(obj, str):
+            open(p, "w").write(obj)
+        else:
+            json.dump(obj, open(p, "w"), indent=1)
+    except Exception as e:
+        print(f"[GhostAI] debug dump {name} failed: {e}")
+
+
+OUT_MIN_AREA = 2048 * 2048   # ~4 MP: most saved photos are ~0.7 MP (736 px wide), too small to post
+
+
+def out_size(pw, ph, w, h):
+    """The size a result is handed back at: the photo's own size (it is a recreation of that photo), but at least
+    ~4 MP and at most the render (w x h)."""
+    s = min(1.0, max(math.sqrt(OUT_MIN_AREA / (w * h)), math.sqrt(pw * ph / (w * h))))
+    return max(32, round(w * s)), max(32, round(h * s))
+
+
+def pose_guide(pil):
+    """The photo with the main person replaced by a flat grey figure of their own outline (grown a little, soft edge):
+    H3 sees exactly where the person is, their pose and how big their head and body are in the frame, but not who
+    they are, their clothes or their exact body shape. Other people become loose grey blobs. Returns (image, True),
+    or (hide_body(pil), False) when no person is found."""
+    import cv2
+    main, others = person_masks(pil)
+    if main is None:
+        return hide_body(pil), False
+    H, W = main.shape
+    k = max(3, int(FIGURE_GROW * max(W, H)))
+    disk = lambda n: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (n, n))
     main = cv2.morphologyEx(main, cv2.MORPH_CLOSE, disk(2 * k + 1))
     main = cv2.dilate(main, disk(k))
     full = main
-    for m in masks[1:]:  # anyone else: a loose blob, as before
+    for m in others:  # anyone else: a loose blob, as before
         pts = cv2.findNonZero(m)
         if pts is not None:
             blob = np.zeros_like(m)
@@ -394,31 +469,6 @@ def pose_guide(pil):
     mask = Image.fromarray(full * 255).filter(ImageFilter.GaussianBlur(max(1.5, k * 0.35)))
     grey = Image.new("RGB", pil.size, (128, 128, 128))
     return Image.composite(grey, pil.convert("RGB"), mask), True
-
-
-def fit_frame(pil, w, h):
-    """Pads the pose guide to the new frame's shape (w x h) with a soft, blurred continuation of its own edges, so the
-    grey figure sits exactly where it goes in the new frame. Returns (image, "top and bottom" / "left and right" / "")."""
-    import cv2
-    W, H = pil.size
-    t = w / h
-    if abs(t - W / H) <= 0.04:
-        return pil, ""
-    a = np.asarray(pil.convert("RGB"))
-    if t < W / H:  # a taller frame: more above and below
-        p = round(W / t) - H
-        top, bot, left, right, where = p // 2, p - p // 2, 0, 0, "top and bottom"
-    else:          # a wider frame: more to the left and right
-        p = round(H * t) - W
-        top, bot, left, right, where = 0, 0, p // 2, p - p // 2, "left and right"
-    big = cv2.copyMakeBorder(a, top, bot, left, right, cv2.BORDER_REFLECT_101).astype(np.float32)
-    n = max(big.shape[:2])
-    soft = cv2.GaussianBlur(big, (0, 0), 0.035 * n)
-    m = np.zeros(big.shape[:2], np.float32)
-    m[top:top + H, left:left + W] = 1
-    m = cv2.GaussianBlur(m, (0, 0), 0.008 * n)[..., None]
-    out = np.clip(big * m + soft * (1 - m), 0, 255).astype(np.uint8)
-    return Image.fromarray(out), where
 
 
 def neck_down(name):
@@ -506,370 +556,177 @@ def _labels(ns):
 class GhostAIContent:
     @classmethod
     def INPUT_TYPES(cls):
+        # the models are ComfyUI's own visible loader nodes (2026-12-14, like the free pack): Load Diffusion Model ->
+        # Load LoRA · realism -> model, Load CLIP, Load VAE, and the Seed node
         return {"required": {
-            "models": ("GHOSTAI_H3",),
+            "model": ("MODEL", {"tooltip": "MiniMax H3 (through Load LoRA · realism): makes the new photo of your character."}),
+            "clip": ("CLIP", {"tooltip": "The MiniMax H3 text encoder (Load CLIP, type minimax)."}),
+            "vae": ("VAE", {"tooltip": "The MiniMax H3 VAE."}),
+            "noise": ("NOISE", {"tooltip": "The Seed node: a new seed for every image (the panel gives each photo of a batch its own)."}),
             "prompt_enhancer": (folder_paths.get_filename_list("text_encoders"),
-                                {"default": "qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors"}),
+                                {"default": "qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors",
+                                 "tooltip": "The 27B H3 prompt enhancer: reads the photo, and writes each image's caption."}),
             "character": ("STRING", {"default": "{}", "tooltip": "Set by the panel: the character's name and its angles."}),
-            "mode": (["recreate", "prompt"], {"default": "recreate"}),
-            "scene_image": ("STRING", {"default": ""}),
-            "references": ("STRING", {"default": "[]", "tooltip": "Set by the panel: up to 3 [{image, tag, note}]."}),
-            "prompt": ("STRING", {"default": "", "multiline": True}),
-            "notes": ("STRING", {"default": ""}),
-            "aspect": (list(ASPECTS), {"default": "photo", "tooltip": "photo = the inspiration photo's shape (4:5 in prompt mode)"}),
+            "scene_image": ("STRING", {"default": "", "tooltip": "Set by the panel: the photo to recreate with your character."}),
+            # (the panel no longer offers notes since 2026-12-14: kept so saved workflows keep their widget order)
+            "notes": ("STRING", {"default": "", "tooltip": "Not used by the panel any more."}),
             "generations": ("INT", {"default": 1, "min": 1, "max": 4}),
         }, "optional": {
-            "closeness": ("INT", {"default": 50, "min": 0, "max": 100, "step": 5, "tooltip": "Unused (kept so saved "
-                          "workflows stay aligned)."}),
-        }}
+            "dataset": ("STRING", {"default": "", "tooltip": "Set by the panel: captions on, the trigger word, and whether "
+                        "new images go straight into the LoRA dataset. Empty: no captions."}),
+        }, "hidden": {"unique_id": "UNIQUE_ID"}}
 
     RETURN_TYPES = ("IMAGE", "STRING")
     RETURN_NAMES = ("images", "prompt")
     FUNCTION = "run"
     CATEGORY = "GhostAI"
-    DESCRIPTION = "Your character in a recreated photo or from your own prompt (MiniMax H3)."
+    DESCRIPTION = "Any real photo recreated with your character: same pose, outfit, place and light, your character's own face and body (MiniMax H3)."
 
-    def run(self, models, prompt_enhancer, character, mode, scene_image, references, prompt, notes, aspect, generations,
-            closeness=50, **_):
-        model, clip, vae = models
+    def run(self, model, clip, vae, noise, prompt_enhancer, character, scene_image, notes, generations, dataset="",
+            unique_id=None, **_):
         try:
             char = json.loads(character or "{}")
         except ValueError:
             char = {}
         angles = {k: v for k, v in (char.get("angles") or {}).items() if k in LABELS and v}
-        headless = {k for k, v in angles.items() if k.startswith("body_") and k != "body_front" and neck_down(v)}
         if "face_front" not in angles:
             raise ValueError("GhostAI Content: pick a character (or upload its Face front) first.")
-        try:
-            refs = [r for r in json.loads(references or "[]") if r.get("image") and r.get("tag") in ACTIVE_TAGS][:MAX_REFS]
-        except ValueError:
-            refs = []
-        notes = (notes or "").strip()
-        if mode == "recreate" and not (scene_image or "").strip():
-            raise ValueError("GhostAI Content: upload the photo to recreate first.")
-        if mode == "prompt" and not (prompt or "").strip():
-            raise ValueError("GhostAI Content: write a prompt first.")
+        if not (scene_image or "").strip():
+            raise ValueError("GhostAI Content: upload the photo to recreate with your character first.")
+        seed = getattr(noise, "seed", None)
+        if seed is None:
+            import random
+            seed = random.randint(0, 2**48)
+        out = self.run_recreate(model, clip, vae, prompt_enhancer, angles, _load(scene_image), (notes or "").strip(),
+                                generations, seed=int(seed))
+        from . import ghostai_dataset as D
+        ds = D.dataset_settings(dataset, str(char.get("name") or ""))
+        if ds and unique_id is not None:
+            self.write_captions(out, prompt_enhancer, ds, scene_image, str(unique_id))
+        return out
 
-        scene = _load(scene_image) if mode == "recreate" else None
-        ref_imgs = [_load(r["image"]) for r in refs]
-        if mode == "recreate":
-            return self.run_recreate(model, clip, vae, prompt_enhancer, angles, scene, refs, ref_imgs, notes, generations,
-                                     closeness, aspect)
-        pbar = comfy.utils.ProgressBar(2 + generations)
-
-        # 1. read the scene and the tagged references
-        read = {}
-        if mode == "recreate" or refs:
-            read = self.read(prompt_enhancer, scene, refs, ref_imgs)
-        pbar.update(1)
-        comfy.model_management.throw_exception_if_processing_interrupted()
-
-        # 2. the character angles for this shot (the head turn is measured when possible, the enhancer only guesses)
-        turn = None
-        if scene is not None:
-            scene_pil = _to_pil(scene)
-            boxes = _faces(scene_pil)
-            turn = head_turn(scene_pil, boxes[0] if boxes else None)
-        framing = read.get("framing", "upper body")
-        framing = framing if framing in ("face", "upper body", "full body") else "upper body"
-        head, body = _norm_dir(read.get("head")), _norm_dir(read.get("body"))
-        if turn is not None:
-            head = turn_to_dir(turn)
-        if mode == "prompt":
-            framing, head, body = self.guess_from_prompt(prompt)
-        used = pick_angles(set(angles), framing, head, body, headless)
-        if BODY_FIRST and framing != "face":
-            used = body_first(used, headless)
-        noted, asked, words = note_expression(notes, read.get("expression", ""))
-        if noted and mode != "prompt":
-            read = dict(read, expression=words)
-        expr = asked if noted else match_expression(prompt if mode == "prompt" else read.get("expression"))
-        if expr and expr in angles:
-            used.append(expr)
-        else:
-            expr = None
-
-        # 3. pictures for H3: the character angles and the tagged references. The inspiration photo itself is NOT given to
-        #    H3 (it would copy it / swap the person into it); it only reaches H3 as the description from step 1.
-        pics, n = [], 0
-        for k in used:
-            pics.append(_load(angles[k]))
-        char_nums = list(range(n + 1, n + len(used) + 1))
-        n += len(used)
-        ref_nums = []
-        for r, t in zip(refs, ref_imgs):
-            show, how = TAGS[r["tag"]][1], TAGS[r["tag"]][2]
-            if not show:
-                ref_nums.append(None)
-                continue
-            pil, _, _ = hide_person(_to_pil(t), how)
-            pics.append(_from_pil(pil))
-            n += 1
-            ref_nums.append(n)
-
-        text = self.write_prompt(mode, prompt, notes, read, refs, used, char_nums, ref_nums, turn)
-        if expr:
-            text += " " + expr_line(char_nums[used.index(expr)], expr)
-        sl = scale_line(list(zip(char_nums, used)), framing, headless)
-        if sl:
-            text += " " + sl
-        if scene is not None and (aspect == "photo" or aspect not in ASPECTS):
-            w, h = _canvas_like(scene, AREA)
-        else:
-            aw, ah = ASPECTS.get(aspect) or (4, 5)
-            k = (AREA / (aw * ah)) ** 0.5
-            w, h = max(32, round(aw * k / 32) * 32), max(32, round(ah * k / 32) * 32)
-
-        from comfy_extras.nodes_minimax_h3 import MiniMaxH3ImageConditioning
-        out = MiniMaxH3ImageConditioning.execute(clip=clip, prompt=text, width=w, height=h, vae=vae,
-                                                 images={f"image_{i}": p for i, p in enumerate(pics)})
-        positive, latent = out[0], out[1]
-        negative = nodes.ConditioningZeroOut().zero_out(positive)[0]
-        pbar.update(1)
-        imgs = []
-        for i in range(generations):
+    def write_captions(self, out, pe_name, ds, scene_image, uid):
+        """LoRA dataset batch: a caption for every take, from the finished image; the Gallery node of the same run saves
+        them next to the takes in output/datasets/<character>/ (ghostai_dataset.py)."""
+        from . import ghostai_dataset as D
+        imgs, info = out["result"][0], out["ui"]["gx_content"][0]
+        pe = _enhancer(pe_name)
+        caps = []
+        for i in range(imgs.shape[0]):
             comfy.model_management.throw_exception_if_processing_interrupted()
-            seed = random.randint(0, 2**50)
-            samples = nodes.common_ksampler(model, seed, SAMPLER["steps"], SAMPLER["cfg"], SAMPLER["sampler_name"],
-                                            SAMPLER["scheduler"], positive, negative, latent, denoise=1.0)[0]
-            imgs.append(nodes.VAEDecode().decode(vae, samples)[0][:1])
-            pbar.update(1)
-        info = {"used": used, "expression": expr, "framing": framing, "head": head, "turn": turn, "body": body, "size": [w, h],
-                "read": read, "prompt": text}
-        print(f"[GhostAI] content: {json.dumps({k: v for k, v in info.items() if k not in ('read', 'prompt')})}")
-        return {"ui": {"gx_content": [info]}, "result": (torch.cat(imgs, 0), text)}
+            cap = ""
+            for seed in (i + 1, i + 1001):   # the 27B now and then answers with nothing: once more with another seed
+                try:
+                    cap = D.caption_image(pe, imgs[i:i + 1], ds.get("trigger"), _parse_json, seed=seed)
+                except Exception as e:
+                    print(f"[GhostAI] dataset: caption failed ({e})")
+                if cap:
+                    break
+            if not cap:   # never a bare caption: the photo's own description (shot, pose, clothes, place, light)
+                cap = D.caption(ds.get("trigger"), {"image": scene_image}, read=info.get("read"), framing=info.get("framing"))
+            caps.append(cap)
+        stem = re.sub(r"\s*\[(input|output|temp)\]$", "", os.path.basename(scene_image or ""))
+        stem = re.sub(r"[^A-Za-z0-9]", "", os.path.splitext(stem)[0])[:8] or "photo"
+        D.CAPTIONS[uid] = {"captions": caps, "preset": {"id": stem, "title": os.path.basename(scene_image or ""),
+                                                        "shot": info.get("framing", ""), "image": scene_image}}
+        info["captions"] = caps
+        _dbg("captions.json", caps)
 
-    # ---- From image: the photo is recreated (img2img) with the character, never swapped (ghostai_recreate.py)
-    def run_recreate(self, model, clip, vae, pe_name, angles, scene, refs, ref_imgs, notes, generations, closeness,
-                     aspect="photo"):
+
+    def char_words(self, pe_name, angles, used, char_pics):
+        """The character's hair and skin marks in words (R.character_words, cached by the face/body images)."""
         from . import ghostai_recreate as R
-        pbar = comfy.utils.ProgressBar(1 + 2 * generations if aspect not in (None, "photo") else 1 + generations)
-        headless = {k for k, v in angles.items() if k.startswith("body_") and k != "body_front" and neck_down(v)}
-        intro, keys = [], []
-        for i, r in enumerate(refs):
-            num = i + 2
-            what = R.TAGS[r["tag"]][0] if r["tag"] != "custom" else f'what the user asks for: "{r.get("note", "")}"'
-            intro.append(f"<Picture {num}> is a reference for its {R.TAG_LABEL[r['tag']].lower()}.")
-            keys.append(f'"ref{i + 1}": from <Picture {num}> describe only {what}'
-                        + (f' (user note: "{r["note"]}")' if r.get("note") and r["tag"] != "custom" else ""))
-        read = R.read_photo(_enhancer(pe_name), [scene] + ref_imgs, _parse_json, " ".join(intro),
-                            "".join(f",\n{k}" for k in keys))
-        pbar.update(1)
-        comfy.model_management.throw_exception_if_processing_interrupted()
-        # the character angles that match the shot (head turn measured when possible)
-        scene_pil = _to_pil(scene)
-        boxes = _faces(scene_pil)
-        turn = head_turn(scene_pil, boxes[0] if boxes else None)
-        framing = read.get("framing", "upper body")
-        framing = framing if framing in ("face", "upper body", "full body") else "upper body"
-        head, body = _norm_dir(read.get("head")), _norm_dir(read.get("body"))
-        if turn is not None:
-            head = turn_to_dir(turn)
-        used = pick_angles(set(angles), framing, head, body, headless)
-        used = ["face_front"] + [k for k in used if k != "face_front"]
-        if BODY_FIRST and framing != "face":
-            used = body_first(used, headless)
-        # the character's own version of the photo's expression (a note like "laughing" wins over the photo: its
-        # description then replaces the photo's, or the photo's closed smile would win over the note)
-        noted, asked, words = note_expression(notes, read.get("expression"))
-        if noted:
-            read = dict(read, expression=words)
-            expr = asked
-        else:
-            expr = match_expression(read.get("expression"))
-        if expr and expr in angles:
-            used.append(expr)
-        else:
-            expr = None
-        char_pics = [_load(angles[k]) for k in used]
-        extra, nums = [], []
-        for r, t in zip(refs, ref_imgs):
-            _, show, how, _ = R.TAGS[r["tag"]]
-            if not show:
-                nums.append(None)
-                continue
-            pil, _, _ = hide_person(_to_pil(t), how)
-            extra.append(_from_pil(pil))
-            nums.append(len(used) + len(extra))
-        # the new frame: a frame of another shape is made in two steps (the corner blur, 2026-12-07): the shot is first
-        # rendered at the photo's own shape, as with *Photo*, then widened to the new frame (R.extend paints only the
-        # strips it adds). The pose guide is never padded any more.
-        w, h = _canvas_like(scene, AREA)   # the photo's shape at ~4 MP, H3's native size
-        wide = None
-        if aspect in ASPECTS and aspect != "photo":
-            aw, ah = ASPECTS[aspect]
-            k = (AREA / (aw * ah)) ** 0.5
-            W2, H2 = max(32, round(aw * k / 32) * 32), max(32, round(ah * k / 32) * 32)
-            sw, sh = scene.shape[2], scene.shape[1]
-            if abs((W2 / H2) - (sw / sh)) > 0.04:
-                if W2 / H2 > sw / sh:   # wider: same height, more to the left and right
-                    w, h = min(W2, max(32, round(H2 * sw / sh / 32) * 32)), H2
-                    where = "wider, showing more of the place to the left and right"
-                else:                   # taller: same width, more above and below
-                    w, h = W2, min(H2, max(32, round(W2 * sh / sw / 32) * 32))
-                    where = "taller, showing more of the place above and below"
-                wide = (W2, H2, where)
-            else:
-                w, h = W2, H2
-        light_num, figure, pad = None, False, ""
-        if R.LIGHT_REF and not any(r["tag"] == "lighting" for r in refs):
-            # the photo itself with the person turned into a grey figure: H3 sees the real light and place, and the
-            # pose and size of the person (a loose blob let H3 straighten the pose and enlarge the head). Close-ups keep
-            # the loose blob: there the figure fills the frame and H3 zoomed out (tested 2026-12-07)
-            if GUIDE == "figure" and framing != "face":
-                guide_pil, figure = pose_guide(scene_pil)
-            else:
-                guide_pil = hide_body(scene_pil)
-            extra.append(_from_pil(guide_pil))
-            light_num = len(used) + len(extra)
-        ref_text = [(read.get(f"ref{i + 1}") or "").strip().rstrip(".") for i in range(len(refs))]
         import hashlib
+        h8 = lambda t: hashlib.sha1(np.ascontiguousarray((t[0, ::8, ::8].numpy() * 255).astype(np.uint8)).tobytes()).hexdigest()
         face_ref = char_pics[used.index("face_front")] if "face_front" in used else char_pics[0]
-        key = hashlib.sha1(np.ascontiguousarray((face_ref[0, ::8, ::8].numpy() * 255).astype(np.uint8)).tobytes()).hexdigest()
-        body_ref = None
+        key, body_ref = h8(face_ref), None
         if angles.get("body_front"):   # tattoos and marks below the neck (see R.BODY_MARKS); the cache key covers both
             body_ref = char_pics[used.index("body_front")] if "body_front" in used else _load(angles["body_front"])
-            key = "body:" + key + ":" + hashlib.sha1(np.ascontiguousarray(
-                (body_ref[0, ::8, ::8].numpy() * 255).astype(np.uint8)).tobytes()).hexdigest()
-        words = R.character_words(_enhancer(pe_name), face_ref, key, _parse_json, body_ref)
-        text = R.recreate_prompt(read, list(range(1, len(used) + 1)), [LABELS[k].lower() for k in used], refs, nums,
-                                 ref_text, (notes or "").strip(), words.get("hair", ""), words.get("marks", ""),
-                                 light_num, figure=figure, pad=pad)
+            key = "body:" + key + ":" + h8(body_ref)
+        return R.character_words(_enhancer(pe_name), face_ref, key, _parse_json, body_ref)
+
+    def pick_for(self, angles, framing, head, body, notes, expression, face_first=False):
+        """The character angles for the shot and the expression shot that fits it: (used, expr)."""
+        headless = {k for k, v in angles.items() if k.startswith("body_") and k != "body_front" and neck_down(v)}
+        used = pick_angles(set(angles), framing, head, body, headless)
+        if face_first:
+            used = ["face_front"] + [k for k in used if k != "face_front"]
+        if BODY_FIRST and framing != "face":
+            used = body_first(used, headless)
+        noted, asked, words = note_expression(notes, expression or "")
+        expr = asked if noted else match_expression(expression)
+        if expr and expr in angles:
+            used.append(expr)
+        else:
+            expr = None
+        return used, expr, (words if noted else None), headless
+
+    # ---- Rebuild (2026-12-14). The photo is read in words (pose, expression, outfit, place, light, camera) and a whole
+    #      new photo is made of the character from that description, with the photo as a pose and light guide (its
+    #      person as a flat grey figure). Nothing of the photo is pasted back: the character's body comes from their own
+    #      references. A character swap (the photo kept, only its person painted again) kept the photo person's build,
+    #      as the photo's clothes and pose are drawn around it; a reshape step could not fix that reliably.
+    def run_recreate(self, model, clip, vae, pe_name, angles, scene, notes, generations, seed=0):
+        from . import ghostai_recreate as R
+        _dbg_reset()
+        scene_pil = _to_pil(scene)
+        w, h = _canvas_like(scene, AREA)   # the photo's shape at H3's native size
+        boxes = _faces(scene_pil)
+        if not boxes and person_masks(scene_pil)[0] is None:   # checked first: no person, no 27B read wasted
+            raise ValueError("GhostAI Content: no person found in the photo. Use a photo with one clearly visible person.")
+        pbar = comfy.utils.ProgressBar(1 + generations)
+        read = _read_photo_cached(pe_name, scene)
+        pbar.update(1)
+        comfy.model_management.throw_exception_if_processing_interrupted()
+        turn = head_turn(scene_pil, boxes[0] if boxes else None)   # measured when possible, the enhancer only guesses
+        framing = read.get("framing", "upper body")
+        framing = framing if framing in ("face", "upper body", "full body") else "upper body"
+        head, body = _norm_dir(read.get("head")), _norm_dir(read.get("body"))
+        if turn is not None:
+            head = turn_to_dir(turn)
+        # the character's own version of the photo's expression (a note like "laughing" wins over the photo: its
+        # description then replaces the photo's, or the photo's closed smile would win over the note)
+        used, expr, noted, headless = self.pick_for(angles, framing, head, body, notes, read.get("expression"), face_first=True)
+        if noted:
+            read = dict(read, expression=noted)
+        char_pics = [_load(angles[k]) for k in used]
+        # the photo with the person as a grey figure: H3 sees the real place and light, and the pose and size of the
+        # person. Close-ups get the loose blob: there the figure fills the frame (tested 2026-12-07)
+        if GUIDE == "figure" and framing != "face":
+            guide_pil, figure = pose_guide(scene_pil)
+        else:
+            guide_pil, figure = hide_body(scene_pil), False
+        extra, light_num = [_from_pil(guide_pil)], len(used) + 1
+        words = self.char_words(pe_name, angles, used, char_pics)
+        text = R.recreate_prompt(read, list(range(1, len(used) + 1)), [LABELS[k].lower() for k in used], notes,
+                                 words.get("hair", ""), words.get("marks", ""), light_num, figure=figure,
+                                 head=headwear_line(read.get("headwear"), notes))
         if expr:
             text += " " + expr_line(used.index(expr) + 1, expr)
         sl = scale_line([(i + 1, k) for i, k in enumerate(used)], framing, headless)
         if sl:
             text += " " + sl
-        imgs = R.build(model, clip, vae, char_pics, w, h, extra, text, generations, pbar)
-        head_fit = []
-        if boxes:   # a take with a head clearly bigger than the photo's is shrunk to it (R.fit_head)
+        text += " " + R.POSE_KEEP
+        _dbg("read.json", read)
+        _dbg("prompt.txt", text)
+        head_fit, judge = [], None
+        if boxes:   # a take with no face where the photo's face is, or a head clearly bigger than the photo's, is
+            # rendered again (R.head_judge)
+            PW, PH = scene_pil.size
             x1, y1, x2, y2 = boxes[0]
-            pw, ph = scene_pil.size
-            imgs, head_fit = R.fit_head(model, clip, vae, imgs, ((y2 - y1) / ph, (x1 + x2) / 2 / pw, (y1 + y2) / 2 / ph),
-                                        lambda p: (_faces(p) or [None])[0],
-                                        R.extend_line("a little wider, showing a little more of the place all around",
-                                                      read.get("background", ""), read.get("lighting", "")))
-        if wide:
-            imgs = R.extend(model, clip, vae, imgs, wide[0], wide[1],
-                            R.extend_line(wide[2], read.get("background", ""), read.get("lighting", "")), pbar=pbar)
-            w, h = wide[0], wide[1]
-        imgs = R.tone_match(imgs, scene)
-        info = {"size": [w, h]}
-        info.update({"used": used, "expression": expr, "aspect": aspect, "mode": "recreate", "framing": framing, "head": head, "turn": turn,
-                     "figure": figure, "head_fit": head_fit, "read": read,
-                     "prompt": text})
+            judge = R.head_judge((y2 - y1) / PH, lambda p: _faces(p, conf=FACE_CONF), need_face=True,
+                                 near=((x1 + x2) / 2 / PW, (y1 + y2) / 2 / PH, FACE_NEAR * max((x2 - x1) / PW, (y2 - y1) / PH)))
+        imgs = R.build(model, clip, vae, char_pics, w, h, extra, text, generations, pbar,
+                       seeds=[seed + 7919 * g for g in range(generations)], judge=judge,
+                       retries=R.HEAD_RETRIES, tries=head_fit, sampler=SAMPLER)
+        # handed back at the photo's own size (at least ~4 MP)
+        fw, fh = out_size(scene.shape[2], scene.shape[1], w, h)
+        if (fw, fh) != (w, h):
+            imgs = comfy.utils.common_upscale(imgs.movedim(-1, 1), fw, fh, "lanczos", "disabled").movedim(1, -1).clamp(0, 1)
+        info = {"size": [fw, fh], "used": used, "expression": expr, "mode": "rebuild", "framing": framing, "head": head,
+                "turn": turn, "figure": figure, "head_fit": head_fit, "read": read, "prompt": text}
         print(f"[GhostAI] content: {json.dumps({k: v for k, v in info.items() if k not in ('read', 'prompt')})}")
         return {"ui": {"gx_content": [info]}, "result": (imgs, text)}
-
-    # ---- step 1: the enhancer reads the photos
-    def read(self, pe_name, scene, refs, ref_imgs):
-        from comfy_extras.nodes_textgen import TextGenerateV2
-        images, intro, keys = {}, [], []
-        if scene is not None:
-            images["image1"] = scene
-        base = 1 if scene is not None else 0
-        for i, (r, t) in enumerate(zip(refs, ref_imgs)):
-            num = base + i + 1
-            images[f"image{num}"] = t
-            what = TAGS[r["tag"]][0] if r["tag"] != "custom" else f'what the user asks for: "{r.get("note", "")}"'
-            intro.append(f"<Picture {num}> is a reference for its {TAG_LABEL[r['tag']]}.")
-            keys.append(f'"ref{i + 1}": from <Picture {num}> describe only {what}'
-                        + (f' (user note: "{r["note"]}")' if r.get("note") and r["tag"] != "custom" else ""))
-        if scene is not None:
-            task = READ_TASK.format(ref_intro=(" " + " ".join(intro)) if intro else "",
-                                    ref_keys="".join(f",\n{k}" for k in keys))
-        else:
-            task = ("Describe parts of photos for an image prompt. " + " ".join(intro).replace("<Picture", "<Picture") +
-                    "\nNever describe who a person is (face, eye colour, skin tone, body size). Return one JSON object "
-                    "with these keys (strings):\n" + ",\n".join(keys))
-        out = TextGenerateV2.execute(
-            clip=_enhancer(pe_name), prompt=task, max_length=16384, thinking=True, use_default_template=True,
-            system_prompt=READ_SYSTEM, images=images,
-            sampling_mode={"sampling_mode": "on", "temperature": 0.6, "top_k": 20, "top_p": 0.95, "min_p": 0.0,
-                           "repetition_penalty": 1.0, "presence_penalty": 0.0, "seed": random.randint(0, 2**31)})
-        d = _parse_json(out[0])
-        if not d:
-            print(f"[GhostAI] content: could not read the enhancer's answer: {str(out[0])[:400]}")
-        return {k: (v if isinstance(v, str) else json.dumps(v)) for k, v in d.items()}
-
-    @staticmethod
-    def guess_from_prompt(p):
-        p = (p or "").lower()
-        framing = ("face" if re.search(r"\b(close[- ]?up|headshot|portrait of (her|his|the) face|face only)\b", p)
-                   else "full body" if re.search(r"\b(full[- ]?body|head to toe|standing|walking|whole body|outfit)\b", p)
-                   else "upper body")
-        head = ("back" if re.search(r"\b(from behind|back view|from the back)\b", p)
-                else "profile left" if re.search(r"\b(profile|side view)\b", p) else "front")
-        return framing, head, head
-
-    # ---- step 3: the H3 prompt
-    def write_prompt(self, mode, user_prompt, notes, read, refs, used, char_nums, ref_nums, turn):
-        P = _labels(char_nums)
-        views = ", ".join(LABELS[k].lower() for k in used)
-        s = [f"{P} show the same person in plain studio reference shots ({views}). Use them only for who this person is: "
-             f"their face and facial features, eye colour, skin tone and skin texture, their hairstyle, hair length and "
-             f"hair colour, and their body shape and proportions. Ignore the studio backdrop, the studio lighting and "
-             f"the clothes in {P}."]
-        over = {r["tag"]: (r, num) for r, num in zip(refs, ref_nums)}
-        ref_text = {r["tag"]: read.get(f"ref{i + 1}", "") for i, r in enumerate(refs)}
-        clean = lambda t: (t or "").strip().rstrip(".")
-
-        def from_ref(tag, what):  # "<what> exactly as in <Picture N>: <description>" for a tagged reference
-            r, num = over[tag]
-            desc = clean(ref_text.get(tag, ""))
-            src = f" exactly as {'the person ' if tag == 'pose' else ''}in <Picture {num}>" if num else ""
-            return f"{what}{src}{': ' + desc if desc else ''}."
-
-        if mode == "recreate":
-            kind = clean(read.get("camera")) or "a real photo"
-            s.append(f"A new, real photograph of this person. The kind of photo: {kind}.")
-            if read.get("composition"):
-                s.append(f"Composition: {clean(read['composition'])}.")
-            if "pose" in over:
-                s.append(from_ref("pose", "Pose"))
-            elif read.get("pose"):
-                s.append(f"Pose: {clean(read['pose'])}.")
-            if turn is not None:
-                s.append(f"Their head is {turn_words(turn)}.")
-            if "outfit" in over:
-                s.append(from_ref("outfit", "Outfit") + " Nothing added, removed or changed.")
-            elif read.get("outfit"):
-                s.append(f"Outfit: {clean(read['outfit'])}.")
-            for tag, what in (("background", "Setting"), ("lighting", "Lighting")):
-                if tag in over:
-                    s.append(from_ref(tag, what))
-                elif read.get(tag):
-                    s.append(f"{what}: {clean(read[tag])}.")
-            if read.get("others"):
-                s.append(f"Other people: {clean(read['others'])}.")
-        else:
-            up = user_prompt.strip()
-            s.append(f"A new, real photograph of this person: {up}{'' if up.endswith(('.', '!', '?')) else '.'}")
-            for tag, what in (("pose", "Pose"), ("outfit", "Outfit"), ("background", "Background"), ("lighting", "Lighting")):
-                if tag in over:
-                    s.append(from_ref(tag, what))
-        expr = ref_text.get("expression") if "expression" in over else read.get("expression", "")
-        if expr:
-            s.append(f"Facial expression and head tilt: {expr.rstrip('.')}.")
-        for tag in ("hair", "accessories"):
-            if tag in over:
-                r, num = over[tag]
-                s.append(f"Their {TAG_LABEL[tag]}: as in <Picture {num}>{': ' + ref_text[tag] if ref_text.get(tag) else ''}."
-                         + (" Keep this person's own face." if tag == "hair" else ""))
-        if "custom" in over:
-            r, num = over["custom"]
-            s.append(f"From <Picture {num}> take {r.get('note') or 'what it shows'}"
-                     f"{': ' + ref_text['custom'] if ref_text.get('custom') else ''}. Never take the face of anyone in it.")
-        for tag, (r, num) in over.items():
-            if r.get("note") and tag != "custom":
-                s.append(f"About the {TAG_LABEL[tag]}: {r['note']}.")
-        s.append(f"Their body shape and proportions come from {P}"
-                 + (", with the clothes fitted naturally to that body." if mode == "recreate" or "outfit" in over else ".")
-                 + " Not a studio shot unless the description says so.")
-        if notes:
-            s.append(notes if notes.endswith(".") else notes + ".")
-        s.append("Natural, realistic skin texture.")
-        return " ".join(x.strip() for x in s if x and x.strip())
 
     @classmethod
     def IS_CHANGED(cls, **kw):

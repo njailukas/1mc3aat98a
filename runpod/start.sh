@@ -4,8 +4,9 @@
 # The template runs this before the image's own /start.sh (runpod/comfyui, which starts SSH, JupyterLab, FileBrowser
 # and ComfyUI). It:
 #   1. sets ComfyUI to the tested version (v0.46.4) and installs the Python packages the node pack needs,
-#   2. installs (or updates) the ComfyUI-GhostAI node pack and adds the 4 workflows,
-#   3. downloads the models that are missing (about 56 GB, only on the first start),
+#   2. installs (or updates) the ComfyUI-GhostAI node pack and adds the 5 workflows (Face, Body, Character Sheet,
+#      Content Generator = the LoRA dataset builder, Realism Upscaler),
+#   3. downloads the models that are missing (about 76 GB, only on the first start),
 #   4. hands over to /start.sh, which starts ComfyUI on port 8188.
 # Everything lives under /workspace, so a pod stop/start keeps it and later starts take seconds.
 # Log: /workspace/ghostai_setup.log
@@ -13,8 +14,13 @@
 # Optional environment variables (set them in the template or when deploying):
 #   GHOSTAI_UPDATE=0         don't update the node pack on start (default 1: get the latest fixes)
 #   GHOSTAI_SKIP_MODELS=1    don't download models (e.g. you bring your own on a network volume)
+#   CIVITAI_TOKEN=<key>      your free Civitai API key (civitai.com/user/account): needed for the Realism Upscaler's two
+#                            Civitai models (Krea 2 Muse checkpoint, Realistic Snapshot LoRA). Without it everything else works.
 
 set -uo pipefail
+
+# The template shows CIVITAI_TOKEN with this placeholder so people see where the key goes: that is "no key yet"
+[ "${CIVITAI_TOKEN:-}" = "paste-your-civitai-key-here" ] && CIVITAI_TOKEN=""
 
 REPO_URL="${GHOSTAI_REPO:-https://github.com/njailukas/1mc3aat98a.git}"
 REPO_BRANCH="${GHOSTAI_BRANCH:-main}"
@@ -87,10 +93,37 @@ mkdir -p "$COMFY/custom_nodes/ComfyUI-GhostAI" "$COMFY/user/default/workflows"
 rsync -a --delete --exclude="__pycache__" "$SRC/ComfyUI-GhostAI/" "$COMFY/custom_nodes/ComfyUI-GhostAI/"
 # a fresh ComfyUI opens its Templates browser over everything: skip that intro (only when there are no settings yet)
 [ -f "$COMFY/user/default/comfy.settings.json" ] || echo '{"Comfy.TutorialCompleted": true}' > "$COMFY/user/default/comfy.settings.json"
+# Workflows: a copy you edited and saved is never overwritten. A copy that is still exactly what an earlier version of
+# this setup installed (or that is missing) gets the new version, so updates reach everyone.
+WFDIR="$COMFY/user/default/workflows"
+LEGACY='1. Ghost H3 Face Builder.json|0c5fbf04bca7ec1aa96759c8875bd2ba5ff3dc52faea2bae15bf6cc45631ec03
+1. Ghost H3 Face Builder.json|76c13f86241469e7a2cdfebc43447a11c926e30e50062a1bbbea40816e66b6f6
+2. Ghost H3 Body Builder.json|20b32cd41c3a91cc87b81bc7a5c282afb4eb5227d20eadceaab1c94c1263b56c
+2. Ghost H3 Body Builder.json|af75a75b221846a646c5f8a6225118490cb5f89038f4f892c267b94d51a4a42e
+3. Ghost H3 Character Sheet.json|4d5f6171f1453dbb9b13cc1817ec5f766ebfe08e755512f03087c8e10f6cf7fc
+3. Ghost H3 Character Sheet.json|da0cc93752392190da47f90af2b540926546254e721602126023aaeaf15293e9
+3. Ghost H3 Character Sheet.json|fe8f25d22be67bb3eaac28039f2cf5740cf0bc530c5a1603194e9964c56193be
+4. Ghost H3 Content Generator.json|974e4e4b2d793111f08e92fb635086c7e8eeb71c160d6341dc81809eae962017
+4. Ghost H3 Content Generator.json|9e26ad266c92616556ee4b94ed72d32d8bf6a3107569c32b28c40f97e1a310cb
+4. Ghost H3 Content Generator.json|eb8b77dd9f023e49f977f8cd1d6c34d9468cbefdf9fc8de67982aa4f3977a245'
 for wf in "$SRC"/workflows/*.json; do
-    # added once: a workflow you changed and saved is never overwritten
-    [ -f "$COMFY/user/default/workflows/$(basename "$wf")" ] || cp "$wf" "$COMFY/user/default/workflows/"
+    name=$(basename "$wf"); dst="$WFDIR/$name"
+    new=$(sha256sum "$wf" | cut -d' ' -f1)
+    if [ ! -f "$dst" ]; then
+        cp "$wf" "$dst"
+        continue
+    fi
+    cur=$(sha256sum "$dst" | cut -d' ' -f1)
+    [ "$cur" = "$new" ] && continue
+    if printf '%s\n' "$LEGACY" | grep -qxF "$name|$cur" || grep -qxF "$cur  $name" "$WFDIR/.ghostai-shipped" 2>/dev/null; then
+        cp "$wf" "$dst"
+        echo "[ghostai] updated workflow: $name"
+    else
+        cp "$wf" "$WFDIR/${name%.json} (new version).json"
+        echo "[ghostai] kept your edited '$name'; the new version is next to it as '${name%.json} (new version).json'"
+    fi
 done
+( cd "$SRC/workflows" && sha256sum *.json ) > "$WFDIR/.ghostai-shipped"
 
 if [ "${NEED_PIP:-0}" = "1" ] || [ ! -f "$VENV/.ghostai-pip-done" ]; then
     echo "[ghostai] installing Python packages (a few minutes on the first start)"
@@ -113,13 +146,27 @@ MODELS=(
     "vae/minimax_h3_image_vae_fp16.safetensors|$HF/vae/minimax_h3_image_vae_fp16.safetensors"
     "ultralytics/bbox/face_yolov8m.pt|https://huggingface.co/Bingsu/adetailer/resolve/main/face_yolov8m.pt"
     "loras/MMH3-RealismSlider-V1.safetensors|https://civitai.com/api/download/models/3421124"
+    # Realism Upscaler (Krea 2)
+    "text_encoders/qwen3vl_4b_fp8_scaled.safetensors|https://huggingface.co/Comfy-Org/Qwen3-VL/resolve/main/text_encoders/qwen3vl_4b_fp8_scaled.safetensors"
+    "vae/qwen_image_vae.safetensors|https://huggingface.co/Comfy-Org/Qwen-Image_ComfyUI/resolve/main/split_files/vae/qwen_image_vae.safetensors"
+    "upscale_models/RealESRGAN_x2.pth|https://huggingface.co/fofr/comfyui/resolve/main/upscale_models/RealESRGAN_x2.pth"
 )
+# These two Civitai files need a (free) Civitai API key: set CIVITAI_TOKEN in the template or when deploying.
+CIVITAI_MODELS=(
+    "diffusion_models/Krea2/museByStableYogi_v35Int8Extended.safetensors|https://civitai.com/api/download/models/3258954?fileId=3142504"
+    "loras/RealisticSnapshotKrea2V2.safetensors|https://civitai.com/api/download/models/3371723?fileId=3260432"
+)
+if [ -n "${CIVITAI_TOKEN:-}" ]; then
+    MODELS+=("${CIVITAI_MODELS[@]}")
+fi
 fetch() {   # fetch <path under models/> <url>: resumable, the file only appears once it is complete
-    local dst="$COMFY/models/$1" url="$2"
+    local dst="$COMFY/models/$1" url="$2" auth=()
     [ -s "$dst" ] && return 0
     mkdir -p "$(dirname "$dst")"
+    # the key goes in a header (never in the URL or the log) and only to Civitai
+    case "$url" in https://civitai.com/*) [ -n "${CIVITAI_TOKEN:-}" ] && auth=(-H "Authorization: Bearer $CIVITAI_TOKEN") ;; esac
     for try in 1 2 3 4 5; do
-        if curl -fL --retry 5 --retry-delay 5 -C - -s -o "$dst.part" "$url"; then
+        if curl -fL --retry 5 --retry-delay 5 -C - -s "${auth[@]}" -o "$dst.part" "$url"; then
             mv "$dst.part" "$dst"; echo "[ghostai]   done: $1 ($(du -h "$dst" | cut -f1))"; return 0
         fi
         echo "[ghostai]   retry $try: $1"; sleep 10
@@ -130,14 +177,19 @@ if [ "${GHOSTAI_SKIP_MODELS:-0}" != "1" ]; then
     missing=0
     for m in "${MODELS[@]}"; do [ -s "$COMFY/models/${m%%|*}" ] || missing=$((missing + 1)); done
     if [ "$missing" -gt 0 ]; then
-        echo "[ghostai] downloading $missing model file(s), about 56 GB on the first start (5-15 minutes)"
+        echo "[ghostai] downloading $missing model file(s), about 76 GB on the first start (10-25 minutes)"
         free=$(df -BG --output=avail /workspace | tail -n 1 | tr -dc '0-9')
-        [ "${free:-0}" -lt 60 ] && echo "[ghostai] WARNING: only ${free} GB free on /workspace; the models need about 56 GB"
+        [ "${free:-0}" -lt 85 ] && echo "[ghostai] WARNING: only ${free} GB free on /workspace; the models need about 76 GB"
         pids=()
         for m in "${MODELS[@]}"; do fetch "${m%%|*}" "${m#*|}" & pids+=($!); done
         for p in "${pids[@]}"; do wait "$p" || true; done
     fi
     echo "[ghostai] models ready"
+    if [ -z "${CIVITAI_TOKEN:-}" ]; then
+        for m in "${CIVITAI_MODELS[@]}"; do
+            [ -s "$COMFY/models/${m%%|*}" ] || { echo "[ghostai] NOTE: the Realism Upscaler needs two Civitai models. Set CIVITAI_TOKEN (your free Civitai API key) in the template and restart the pod, or download them by hand (see the README)."; break; }
+        done
+    fi
 fi
 
 trap - ERR

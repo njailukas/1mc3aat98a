@@ -1,51 +1,34 @@
-"""GhostAI Content Generator, From image: the photo is rebuilt FROM SCRATCH with your character, never swapped.
+"""GhostAI Content Generator: the photo reading and the H3 render it uses (the Rebuild, 2026-12-14).
 
-  1. Read     the 27B prompt enhancer studies the photo in extreme detail (camera, composition, pose limb by limb,
-              expression and how much of it, every piece of clothing, the place in layers, the light, the image look),
-              never the person.
-  2. Build    MiniMax H3 renders a brand-new image at its native ~4 MP from that description, with 2-3 of the
-              character's angles as references and the character's hair in words, plus a pose guide: the photo with
-              the person replaced by a flat grey figure of their outline (pose, size in the frame, head size, light).
-              Nothing of the person's pixels is used.
+  1. Read     the 27B prompt enhancer studies the photo (camera, framing, pose, expression, clothes, place, light),
+              never the person (read_photo).
+  2. Build    MiniMax H3 makes a whole new photo of the character from that description: the character's angles as
+              references, their hair and marks in words, the photo as a pose and light guide with its person as a flat
+              grey figure (build, with a re-render when the head comes out wrong: head_judge).
 
-Tested and dropped (2026-12-03): img2img from the photo + face pass + SeedVR2 upscale. The face pass pasted a
-studio-lit face and SeedVR2 over-sharpened, which made results look AI; the plain 4 MP H3 render looks like a real
-phone photo. The helpers stay below for reference.
+The character swap (the photo kept as the canvas, only its person painted again) was replaced by this Rebuild on
+2026-12-14: a swap kept the photo person's build.
 """
-import math
 import os
 import random
 import re
 
 import numpy as np
 import torch
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image
 
 import comfy.model_management
 import comfy.utils
 import folder_paths
 import nodes
 
-RENDER_AREA = 1448 * 1448    # ~2 MP: the img2img render
-FACE_AREA = 1024 * 1024
-FINAL_AREA = 2048 * 2048     # ~4 MP after the upscale
-FACE_SPAN = 3.0              # head crop = this many face sizes (hair, hands near the face, neck)
 H3 = {"steps": 6, "cfg": 1.0, "sampler_name": "euler", "scheduler": "simple"}
-
-
-def denoise_for(closeness):
-    """Closeness 0..100 -> img2img denoise 0.85..0.55 (100 = closest to the photo)."""
-    return round(0.85 - 0.30 * max(0, min(100, closeness)) / 100, 3)
-
-
-FACE_PROMPT = ("Replace the person in <Picture 1> with the person from <Picture 2>: their face, facial features, eyes "
-               "and skin. Keep the head angle, head tilt, facial expression and gaze, the hands, the hair, the clothes, "
-               "the light and the background exactly as in <Picture 1>.")
 LOOK = ("It looks like a real, candid, unedited phone photo, exactly like the original: natural, true-to-life colours "
-        "and white balance, gentle contrast, real ambient light. The skin is smooth, matte and natural at a normal "
-        "viewing distance, pores barely visible, no shine or sheen; the eyes are natural, not glowing, not extra bright "
-        "or saturated; natural lashes; ordinary phone-camera image quality with soft, natural detail and a little "
-        "softness toward the edges. No HDR, no over-sharpening or halos, no glow, no airbrushing, no beauty filter, no "
+        "and white balance, gentle contrast, real ambient light. Real skin as the camera sees it at this distance: "
+        "natural texture and fine pores, slightly uneven tone with a little natural redness, fine peach fuzz where the "
+        "light grazes it, matte with a faint natural sheen on the nose and forehead; the eyes are natural, not glowing, "
+        "not extra bright or saturated; natural lashes and brows, loose flyaway hairs; ordinary phone-camera image "
+        "quality with a little fine sensor noise in the darker areas. No HDR, no over-sharpening or halos, no glow, no airbrushing, no beauty filter, no "
         "cinematic colour grade, no studio, CGI or stock-photo look. Phone-camera depth of field: the background stays "
         "mostly in focus, no creamy portrait-lens blur unless described. In sunlight the face is lit like the rest of "
         "the scene, never brighter, never washed out.")
@@ -65,28 +48,17 @@ Return one JSON object with these keys (all strings, each as long as it needs to
 "camera": the kind of photo (phone selfie with the front camera, mirror selfie, rear phone camera held by someone else, tripod, professional camera ...), the camera height and angle (eye level, from slightly below, from above, how much), the distance, the lens look (wide phone lens with slight distortion at the edges, normal, telephoto compression), the orientation and aspect, the depth of field and what is sharp or soft (a phone photo keeps most of the background in focus; mention background blur only when it is clearly visible, and say how strong),
 "composition": exactly where the person sits in the frame (left/right/centre, how much of the height they fill), where the top of the head and the frame edges are, what the crop cuts off at each edge, the empty space around them, the horizon line and other strong lines,
 "pose": the full body pose limb by limb: head tilt and turn, neck, shoulders (level or raised, which one forward), torso lean and twist, each upper arm, elbow bend, forearm and wrist, each hand (where exactly it is, what it touches or holds, fingers spread, curled or straight), hips (tilt, which one higher), each leg (bent or straight, where the knee points), the feet (planted, on tiptoe, crossed, turned in or out) and where the weight rests; sitting/standing/lying and on what,
-"expression": start with the expression's everyday name when it has one (winking, sticking the tongue out, pouting, duck face, smirking, laughing, soft smile, neutral, sultry ...), then exactly how much of each feature shows and moves (for example only the tip of the tongue touching the upper lip, a slight closed-mouth smile, lips gently pushed forward; never exaggerate), each eye (open, half-closed, closed: which one by its side), the gaze (an eye looking at the lens is "looking into the camera", even from a low or high angle; else where it looks), eyebrows, mouth, lips, teeth, tongue, and the mood,
-"outfit": every piece of clothing, footwear and jewellery from head to toe: the garment type, exact colour, material and its texture (matte nylon, ribbed knit, glossy leather, sheer mesh ...), fit, length, cut, closures, logos and text, seams, and how the fabric folds, stretches or creases in this pose ("nothing" if none); bare skin and tattoos are not part of the outfit: leave them out,
+"expression": start with the expression's everyday name when it has one (winking, sticking the tongue out, pouting, duck face, smirking, laughing, soft smile, neutral, sultry ...); call it pouting or duck face only when the lips are clearly pushed forward like blowing a kiss: full or slightly parted lips at rest are neutral, then exactly how much of each feature shows and moves (for example only the tip of the tongue touching the upper lip, a slight closed-mouth smile, lips gently pushed forward; never exaggerate), each eye (open, half-closed, closed: which one by its side), the gaze (an eye looking at the lens is "looking into the camera", even from a low or high angle; else where it looks), eyebrows, mouth, lips, teeth, tongue, and the mood,
+"outfit": every piece of clothing, footwear and jewellery from the neck down (anything on the head goes in "headwear"): the garment type, exact colour, material and its texture (matte nylon, ribbed knit, glossy leather, sheer mesh ...), whether it is opaque or see-through, fit, length (where exactly it ends), cut; for every top and dress exactly what holds it up and covers the shoulders and arms (thin spaghetti straps, wide straps, halter, strapless, off-the-shoulder, cap sleeves, short sleeves, long sleeves: look closely, a thin strap is not a sleeve) and the exact neckline; closures; any print, logo or text with its exact words (when legible), lettering style, colour, size and place on the garment; seams, and how the fabric folds, stretches or creases in this pose ("nothing" if none); bare skin and tattoos are not part of the outfit: leave them out,
 "background": the place in layers: what is directly behind the person, the middle ground and the far background, every notable object, plant, building, piece of furniture or landscape feature with its position in the frame, its colour, material and condition, the sky and weather, the floor or ground surface, and what is in focus or blurred,
 "lighting": plain physical facts like a gaffer's notes, no adjectives of mood or beauty: each light source and the time of day; for the sun, how high it is and where it is (in front of the person, behind them, to their left or right, using both their side and the image side); hard (crisp shadows) or soft (overcast, shade, window); the colour temperature in plain words (neutral daylight, slightly warm, cool shade); how the FACE is lit (fully lit, half in shadow, in shade while the background is sunny, squinting into the sun) and where the shadows fall on the face, body, clothes and ground; how bright the face is compared with the background; never use words like vibrant, glowing, golden, cinematic, dramatic, radiant, luminous or magical unless they are literally true,
 "look": the image quality and colour exactly as captured: white balance, saturation, contrast, exposure, highlight and shadow detail, sharpness, noise, compression, filters or editing, and whether it looks like an unedited phone photo; a real photo never looks HDR, glossy, over-sharpened or airbrushed unless <Picture 1> does,
+"headwear": anything worn on the head or over the hair (hat, cap, beanie, hood worn up, headscarf, head wrap, turban, bandana, headband, hair clips, sunglasses pushed up): what it is, its colour and pattern, how it is worn, any loose ends or tails and where they hang, and how much of the hair it covers ("" if none). Name it ONLY here: in every other key write "the head" or "the hair" instead of naming it,
 "others": other people in the image, where they are and what they do ("" if none)."""
-
-def snap(w, h, area, mult=32):
-    k = math.sqrt(area / (w * h))
-    return max(mult, round(w * k / mult) * mult), max(mult, round(h * k / mult) * mult)
 
 
 def to_pil(t):
     return Image.fromarray(np.clip(t[0].cpu().numpy() * 255.0, 0, 255).astype(np.uint8))
-
-
-def from_pil(im):
-    return torch.from_numpy(np.asarray(im.convert("RGB"), dtype=np.float32) / 255.0)[None,]
-
-
-def resize(t, w, h):
-    return comfy.utils.common_upscale(t.movedim(-1, 1), w, h, "lanczos", "disabled").movedim(1, -1).clamp(0, 1)
 
 
 def have(folder, name):
@@ -109,69 +81,19 @@ def h3_sample(model, vae, cond, seed):
     return nodes.VAEDecode().decode(vae, s)[0][:1]
 
 
-# ---- face pass helpers
-def head_crop(pil, box):
-    """Square crop around the head (x1, y1, x2, y2): FACE_SPAN face sizes, at most the frame's short side."""
-    W, H = pil.size
-    x1, y1, x2, y2 = box
-    fw, fh = x2 - x1, y2 - y1
-    side = min(FACE_SPAN * max(fw, fh), min(W, H))
-    cx, cy = (x1 + x2) / 2, y1 + 0.45 * fh
-    a, b = int(max(0, min(W - side, cx - side / 2))), int(max(0, min(H - side, cy - side / 2)))
-    return a, b, int(min(W, a + side)), int(min(H, b + side))
-
-
-def face_mask(size):
-    """Feathered ellipse filling the head crop. It must reach well past the jaw: where the face meets hands or a collar
-    the swap often draws a thin dark contour, and a small face-only mask lets it show through its soft edge."""
-    cw, ch = size
-    m = Image.new("L", (cw, ch), 0)
-    ix, iy = 0.05 * cw, 0.05 * ch
-    ImageDraw.Draw(m).ellipse((ix, iy, cw - ix, ch - iy), fill=255)
-    return np.asarray(m.filter(ImageFilter.GaussianBlur(max(2, 0.07 * min(cw, ch))))).astype(np.float32) / 255
-
-
-def lab_match(src, ref, m, k=0.5):
-    """Move src's LAB mean/std half way to ref's inside the mask (the new face may differ on purpose, e.g. a mark)."""
-    import cv2
-    s = cv2.cvtColor(src, cv2.COLOR_RGB2LAB).astype(np.float32)
-    r = cv2.cvtColor(ref, cv2.COLOR_RGB2LAB).astype(np.float32)
-    sel = m > 0.5
-    if sel.sum() < 50:
-        return src
-    for c in range(3):
-        sm, ss = s[..., c][sel].mean(), s[..., c][sel].std() + 1e-6
-        rm, rs = r[..., c][sel].mean(), r[..., c][sel].std() + 1e-6
-        s[..., c] = (s[..., c] - sm) * (1 + k * (rs / ss - 1)) + sm + k * (rm - sm)
-    return cv2.cvtColor(np.clip(s, 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB)
-
-
-# ---- tagged "swap parts" photos: (what the enhancer describes, does H3 see it, what of its person is hidden, section)
-TAGS = {
-    "outfit": ("every piece of clothing, footwear and jewellery the main person wears: garment types, colours, materials, "
-               "patterns, cut, length and small details; only the clothes, never the body wearing them: no body shape, "
-               "size, build, curves, bust, waist, hips, legs or how slim or full the person is", True, "head", "outfit"),
-    "background": ("the place: setting, objects, furniture, colours, depth, time of day (ignore any person)", True, "head", "background"),
-    "pose": ("the exact body pose: head, torso, arms, hands, legs and feet, weight, body angle to the camera", True, "head", "pose"),
-    "expression": ("the facial expression only: eyes, gaze, eyebrows, mouth, lips, teeth, tongue, head tilt, mood", False, None, "expression"),
-    "hair": ("the hairstyle and hair colour: cut, length, parting, texture, how it is worn, colour", True, "face", None),
-    "accessories": ("accessories only: jewellery, glasses, hats, bags, phone, nails, other items worn or held", True, "face", None),
-    "lighting": ("the lighting only: light sources, direction, hardness, colour temperature, shadows, mood", True, "head", "lighting"),
-    "custom": ("what the user asks for in their note", True, "head", None),
-}
-TAG_LABEL = {"outfit": "Outfit", "background": "Setting", "pose": "Pose", "expression": "Facial expression",
-             "hair": "Hairstyle and hair colour", "accessories": "Accessories", "lighting": "Lighting", "custom": "Custom"}
-
-
 LIGHT_REF = True     # also show H3 the photo itself (person's head hidden) so it sees the real light
-TONE_MATCH = 0.4     # after rendering, move the result's overall colour/contrast this far toward the photo (0 = off)
 SOFTEN = re.compile(r"\b(vibrant|vivid|glowing|glow|golden|cinematic|dramatic|radiant|luminous|magical|stunning|"
                     r"shimmering|dazzling|lush|rich)\s*", re.I)
 
 
 def plain(text):
     """Strip mood words from the lighting/look reads: H3 takes them literally and overdoes the light."""
-    return re.sub(r"\s{2,}", " ", SOFTEN.sub("", text or "")).strip()
+    t = SOFTEN.sub("", text or "")
+    t = re.sub(r"(,\s*(and\s+)?|\b(and|but)\s+)?[^.,;]*\b(is|are|looks|seems|appears)\s+(?=[,.;])", "", t)
+    t = re.sub(r"^\s*[,;]\s*|(?<=[.;])\s*[,;]\s*", " ", t)
+    t = re.sub(r"\s+([,.;])", r"\1", t)
+    t = re.sub(r"(^|[.;]\s*)\.", r"\1", t)
+    return re.sub(r"\s{2,}", " ", t).strip()
 
 
 def light_ref_line(n):
@@ -220,61 +142,42 @@ def no_tattoos(text):
     return " ".join(out)
 
 
-def recreate_prompt(d, char_nums, labels, refs, ref_nums, ref_text, notes, hair="", marks="", light_num=None,
-                    figure=False, pad=""):
-    """The H3 prompt: who (reference shots), then the photo section by section; tagged photos replace their section."""
+def who_line(char_nums, labels):
+    """Who the person is: the character's reference shots (identity only, never their backdrop, light or clothes)."""
+    P = " and ".join(f"<Picture {n}>" for n in char_nums)
+    return (f"{P} {'are reference shots' if len(char_nums) > 1 else 'is a reference shot'} of one person ({', '.join(labels)}). "
+            "Use them only for who this person is: their face and facial features, eyes, skin and every mark on it, their "
+            "hair (style, length, colour), and their body shape and proportions. Ignore the plain backdrop, the studio light, "
+            f"the exposure and the clothes in {P}: the person is lit ONLY by the light of the new scene, and their face "
+            "gets exactly the same light as their body and the place around them (same direction, same shadows, same "
+            "brightness, same colour), never the even, bright, front-facing light of the reference shots.")
+
+
+def recreate_prompt(d, char_nums, labels, notes, hair="", marks="", light_num=None, figure=False, head=""):
+    """The H3 prompt: who (reference shots), then the photo read section by section, the note, the character's own hair
+    and marks, and the photo as a light / pose guide (<Picture light_num>)."""
     d = {k: no_tattoos(v) for k, v in dict(d).items()}
-    ref_text = [no_tattoos(t) for t in ref_text]
     for k in ("lighting", "look"):
         d[k] = plain(d.get(k))
-    P = " and ".join(f"<Picture {n}>" for n in char_nums)
-    s = [f"{P} {'are reference shots' if len(char_nums) > 1 else 'is a reference shot'} of one person ({', '.join(labels)}). "
-         "Use them only for who this person is: their face and facial features, eyes, skin and every mark on it, their "
-         "hair (style, length, colour), and their body shape and proportions. Ignore the plain backdrop, the studio light, "
-         f"the exposure and the clothes in {P}: the person is lit ONLY by the light of the new scene, and their face "
-         "gets exactly the same light as their body and the place around them (same direction, same shadows, same "
-         "brightness, same colour), never the even, bright, front-facing light of the reference shots.",
-         "A real photograph of this person that recreates the following photo exactly:"]
-    over = {}
-    for r, n, t in zip(refs, ref_nums, ref_text):
-        sec = TAGS[r["tag"]][3]
-        src = f" exactly as in <Picture {n}>" if n else ""
-        line = f"{TAG_LABEL[r['tag']]}{src}" + (f": {t}" if t else "") + (f" ({r['note']})" if r.get("note") and r["tag"] != "custom" else "")
-        if r["tag"] == "custom":
-            line = f"From <Picture {n}> take {r.get('note') or 'what it shows'}" + (f": {t}" if t else "") + ". Never take the face of anyone in it"
-        if r["tag"] == "hair":
-            line += ". This replaces the hair of the reference shots; keep their own face"
-        if r["tag"] == "outfit" and n:   # the outfit photo's body leaked into the character
-            line = (line.rstrip(".") + f". Only the clothes come from <Picture {n}>: the person wearing them there is "
-                    "someone else with a different body. This person's body (height, build, weight, shoulders, bust, waist, "
-                    "hips, thighs, legs and arms) comes only from the reference shots, never from "
-                    f"<Picture {n}>; the clothes are fitted to this person's own body, so they may sit tighter or looser "
-                    f"than in <Picture {n}>")
-        over.setdefault(sec, []).append(line.rstrip(".") + ".")
+    s = [who_line(char_nums, labels), "A real photograph of this person that recreates the following photo exactly:"]
     for key, lab in SECTIONS:
-        if key in over:
-            s += over.pop(key)
-            continue
-        v = (d.get(key) or "").strip()
-        if not any(r["tag"] == "hair" for r in refs):
-            v = no_hair(v)
-        v = v.rstrip(".")
+        v = no_hair((d.get(key) or "").strip()).rstrip(".")
         if v:
             s.append(f"{lab}: {v}.")
-    for lines in over.values():
-        s += lines
+    if head:
+        s.append(head)
     if notes:
         notes = notes[0].upper() + notes[1:]
         s.append(notes if notes.endswith((".", "!", "?")) else notes + ".")
     hair = re.sub(r"^(the|this)?\s*(woman|man|person|girl|guy)\s+(has|wears|is wearing)\s+", "", hair or "", flags=re.I)
-    if hair and not any(r["tag"] == "hair" for r in refs):
+    if hair:
         s.append(f"Their hair is their own, as in the reference shots: {hair.rstrip('.')}; not the hair of the person in "
                  "the original photo, whatever the pose does with it.")
     if marks:
         s.append(f"Their skin is exactly as in the reference shots, with every mark in the same place: {marks.rstrip('.')}. "
                  "These marks are part of who they are and stay clearly visible in any light; they are not makeup.")
-    if light_num and not any(r["tag"] == "lighting" for r in refs):
-        s.append(figure_line(light_num, pad) if figure else light_ref_line(light_num))
+    if light_num:
+        s.append(figure_line(light_num) if figure else light_ref_line(light_num))
     s.append("Keep the place, the landscape, the clothes and the light as ordinary and true to the description as they "
              "are: never more dramatic, more scenic, more stylish or more polished than described.")
     s.append("Their face, hair and body are exactly those of the person in the reference shots. " + LOOK)
@@ -290,13 +193,6 @@ def no_hair(text):
     description mentions (e.g. "a thick braid hangs over the shoulder") would be drawn on top of it."""
     parts = re.split(r"(?<=[.;!?])\s+", text or "")
     return " ".join(p for p in parts if not HAIR_WORDS.search(p)).strip()
-
-
-def face_words(d):
-    t = []
-    if d.get("expression"):
-        t.append(f"The facial expression is exactly the one in <Picture 1>: {d['expression'].rstrip('.')}.")
-    return " ".join(t)
 
 
 # realism LoRAs for H3 (public, Civitai), applied when the file is in models/loras: (file, strength, trigger)
@@ -315,141 +211,70 @@ def realism(model, prompt):
     return model, prompt
 
 
-def build(model, clip, vae, char_pics, w, h, extra_pics, prompt, generations, pbar=None, seeds=None):
-    """From scratch: H3 text-to-image at w x h with the character angles (+ tagged photos) as references."""
+# Said to H3 last: the pose and expression are the photo's, as described and as the grey figure shows.
+POSE_KEEP = ("Their pose and facial expression are exactly as described, nothing changed and nothing exaggerated: the "
+             "same head tilt and turn, the same gaze, the same mouth and eyes, the same position of the arms, hands, legs "
+             "and feet, the same body angle, the same things held or touched. They wear exactly the clothes described, "
+             "fitted to their own body.")
+
+
+def build(model, clip, vae, char_pics, w, h, extra_pics, prompt, generations, pbar=None, seeds=None, judge=None,
+          retries=0, tries=None, sampler=None):
+    """From scratch: H3 text-to-image at w x h with the character angles (+ tagged photos) as references.
+    judge(take) -> how far off a take is (0 = fine): an off take is rendered again with a new seed, at most `retries`
+    times, and the closest take is kept. `tries` gets [renders made, how far off the kept take is] per take."""
     model, prompt = realism(model, prompt)
     positive, negative, latent = h3_cond(clip, vae, prompt, w, h, list(char_pics) + list(extra_pics))
     out = []
-    for _ in range(generations):
-        comfy.model_management.throw_exception_if_processing_interrupted()
-        sd = seeds[_] if seeds else random.randint(0, 2**50)
-        s = nodes.common_ksampler(model, sd, H3["steps"], H3["cfg"], H3["sampler_name"], H3["scheduler"],
-                                  positive, negative, latent, denoise=1.0)[0]
-        out.append(nodes.VAEDecode().decode(vae, s)[0][:1])
+    for g in range(generations):
+        best, n = None, 0
+        for t in range(1 + (retries if judge else 0)):
+            comfy.model_management.throw_exception_if_processing_interrupted()
+            sd = seeds[g] + 101 * t if seeds else random.randint(0, 2**50)
+            s = nodes.common_ksampler(model, sd, H3["steps"], H3["cfg"], sampler or H3["sampler_name"], H3["scheduler"],
+                                      positive, negative, latent, denoise=1.0)[0]
+            img = nodes.VAEDecode().decode(vae, s)[0][:1]
+            off, n = (judge(img) if judge else 0.0), n + 1
+            if best is None or off < best[0]:
+                best = (off, img)
+            if off <= 0:
+                break
+        out.append(best[1])
+        if tries is not None:
+            tries.append([n, round(best[0], 3)])
         if pbar:
             pbar.update(1)
     return torch.cat(out, 0)
 
 
-# A frame of another shape ("a weird corner blur" when the frame differs from the photo). The pose
-# guide used to be padded to the new shape with a blurred copy of its own edges, and H3 copied that blur into the
-# corners. Now the shot is rendered at the photo's own shape first, then widened: the render sits in the middle of the
-# new frame and H3 paints only the new strips (masked sampling, a soft overlap into the render so there is no seam).
-EXTEND_FEATHER = 96   # px of the first render that are repainted along each new edge, fading in
+# Head size. Most takes match the photo's head size, but some come out zoomed in (on one selfie the face was 24.8% of
+# the photo's height and 3 of 4 takes were 28-30%). Shrinking such a take and letting H3 paint the new space around it
+# (2026-12-07) sometimes painted a second head into the new strip above the real one, with a hard edge under it
+# (2026-12-10). A take whose face is more than HEAD_TOLERANCE bigger than the photo's is now rendered again with a new
+# seed (at most HEAD_RETRIES times) and the take with the closest head size is kept: always one clean, whole render.
+# A re-render costs a whole take (~2 min at 16 MP), so only a clearly zoomed-in head (20%+ bigger than in the photo)
+# is rendered again, once. With 8% and two retries (2026-12-10 test, no pose figure) every take was rendered 3 times.
+HEAD_TOLERANCE = 1.2
+HEAD_RETRIES = 1
 
 
-def extend_line(where, background="", lighting=""):
-    s = [f"<Picture 1> is a real photo. Make the same photo with the camera framed {where}: everything in <Picture 1> "
-         "stays exactly as it is, the same person, pose, clothes, place, light and camera, and the frame shows more of "
-         "the place around it, continuing every wall, floor, piece of furniture, object, body part and shadow naturally "
-         "out to the edges. The new parts are as sharp, detailed and grainy as the rest, with the same light and colour: "
-         "no blur, no vignette, no dark or faded corners, no border and no frame."]
-    if background:
-        s.append(f"The place: {background.rstrip('.')}.")
-    if lighting:
-        s.append(f"The light: {plain(lighting).rstrip('.')}.")
-    s.append(LOOK)
-    return " ".join(s)
-
-
-def _paint_around(model, clip, vae, im, w, h, top, left, prompt, seed, ref=None):
-    """im placed at (left, top) on a w x h frame; H3 paints everything around it (masked sampling, fading
-    EXTEND_FEATHER px into im along every edge that gets new space). The patched model and prompt are passed in."""
-    import cv2
-    ih, iw = im.shape[1], im.shape[2]
-    pads = (top, h - ih - top, left, w - iw - left)
-    a = (im[0].cpu().numpy().clip(0, 1) * 255).astype(np.uint8)
-    big = cv2.copyMakeBorder(a, *pads, cv2.BORDER_REFLECT_101)
-    canvas = torch.from_numpy(big.astype(np.float32) / 255)[None]
-    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    d = np.full((h, w), 1e9, np.float32)
-    for pad, dist in zip(pads, (yy - top, top + ih - 1 - yy, xx - left, left + iw - 1 - xx)):
-        if pad:
-            d = np.minimum(d, dist)
-    # outside the placed render d < 0 on at least one side
-    outside = (yy < top) | (yy >= top + ih) | (xx < left) | (xx >= left + iw)
-    m = np.clip(1 - d / EXTEND_FEATHER, 0, 1)
-    m[outside] = 1
-    positive, negative, _ = h3_cond(clip, vae, prompt, w, h, [ref if ref is not None else im])
-    latent = {"samples": vae.encode(canvas[:, :, :, :3]), "noise_mask": torch.from_numpy(m)[None, None]}
-    smp = nodes.common_ksampler(model, seed, H3["steps"], H3["cfg"], H3["sampler_name"], H3["scheduler"],
-                                positive, negative, latent, denoise=1.0)[0]
-    o = nodes.VAEDecode().decode(vae, smp)[0][:1]
-    mm = torch.from_numpy(m)[None, :, :, None].to(o.device)
-    return o * mm + canvas.to(o.device) * (1 - mm)   # the render's own pixels where nothing was repainted
-
-
-def extend(model, clip, vae, imgs, w, h, prompt, seeds=None, pbar=None):
-    """Each render (the photo's shape) widened to w x h: H3 paints only the strips the new frame adds."""
-    model, prompt = realism(model, prompt)
-    out = []
-    for i in range(imgs.shape[0]):
-        comfy.model_management.throw_exception_if_processing_interrupted()
-        im = imgs[i:i + 1]
-        sd = seeds[i] + 7 if seeds else random.randint(0, 2**50)
-        out.append(_paint_around(model, clip, vae, im, w, h, (h - im.shape[1]) // 2, (w - im.shape[2]) // 2, prompt, sd))
-        if pbar:
-            pbar.update(1)
-    return torch.cat(out, 0)
-
-
-# Head size ("makes the head way too big"). Most takes match the photo's head size, but some come
-# out zoomed in: on one selfie the face was 24.8% of the photo's height and 3 of 4 takes were 28-30%. Each take is
-# measured; one whose face is more than HEAD_TOLERANCE bigger than the photo's is shrunk to the photo's size (at most to
-# HEAD_MIN_SCALE), placed so the face sits where it does in the photo, and H3 paints the new space around it.
-HEAD_TOLERANCE = 1.08
-HEAD_MIN_SCALE = 0.78
-
-
-def fit_head(model, clip, vae, imgs, photo_face, find_face, prompt, seeds=None):
-    """photo_face: (face height / image height, face centre x / width, face centre y / height) in the photo.
-    find_face(pil) -> (x1, y1, x2, y2) or None. Returns (images, [scale used per take])."""
-    import torch.nn.functional as F
-    patched, prompt = realism(model, prompt)
-    out, used = [], []
-    fr, fx, fy = photo_face
-    for i in range(imgs.shape[0]):
-        im = imgs[i:i + 1]
-        h, w = im.shape[1], im.shape[2]
-        box = find_face(to_pil(im))
-        r = (box[3] - box[1]) / h if box else 0
-        if not box or r <= fr * HEAD_TOLERANCE:
-            out.append(im); used.append(1.0)
-            continue
-        comfy.model_management.throw_exception_if_processing_interrupted()
-        k = max(HEAD_MIN_SCALE, fr / r)
-        sw, sh = max(64, round(w * k)), max(64, round(h * k))
-        small = F.interpolate(im.movedim(-1, 1), size=(sh, sw), mode="bicubic", antialias=True).movedim(1, -1).clamp(0, 1)
-        cx, cy = (box[0] + box[2]) / 2 * k, (box[1] + box[3]) / 2 * k   # face centre in the small take
-        left = int(min(max(round(fx * w - cx), 0), w - sw))
-        top = int(min(max(round(fy * h - cy), 0), h - sh))
-        sd = seeds[i] + 13 if seeds else random.randint(0, 2**50)
-        out.append(_paint_around(patched, clip, vae, small, w, h, top, left, prompt, sd, ref=im))
-        used.append(round(k, 3))
-    return torch.cat(out, 0), used
-
-
-def tone_match(imgs, scene, k=TONE_MATCH):
-    """Move each result's overall LAB mean/contrast part of the way toward the photo's (global, gentle): pulls back
-    over-saturated, over-contrasty or wrongly warm renders without touching the layout."""
-    if not k:
-        return imgs
-    import cv2
-    ref = np.asarray(to_pil(scene).convert("RGB").resize((256, 256)))
-    r = cv2.cvtColor(ref, cv2.COLOR_RGB2LAB).astype(np.float32).reshape(-1, 3)
-    rm, rs = r.mean(0), r.std(0) + 1e-6
-    out = []
-    for i in range(imgs.shape[0]):
-        a = (imgs[i].cpu().numpy().clip(0, 1) * 255).astype(np.uint8)
-        s = cv2.cvtColor(a, cv2.COLOR_RGB2LAB).astype(np.float32)
-        small = cv2.resize(s, (256, 256)).reshape(-1, 3)
-        sm, ss = small.mean(0), small.std(0) + 1e-6
-        # contrast factor clamped, so a dark or busy photo can't flatten or blow up the render
-        f = np.clip(1 + k * (rs / ss - 1), 0.8, 1.2)
-        s = (s - sm) * f + sm + k * (rm - sm)
-        b = cv2.cvtColor(np.clip(s, 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB)
-        out.append(torch.from_numpy(b.astype(np.float32) / 255))
-    return torch.stack(out, 0)
+def head_judge(photo_ratio, find_faces, need_face=False, near=None):
+    """judge(take) for build(): how much bigger the take's face is than the photo's, past the tolerance (0 = fine).
+    find_faces(pil) -> face boxes, biggest first. need_face (a character swap): a take with no face is off too (a swap
+    sometimes painted the head as the wall behind it, 2026-12-10). near = (cx, cy, r) as shares of the width/height:
+    only a face whose centre is within r of the photo's face counts (a mirror selfie's head merged into the door and a
+    faint face found elsewhere let it pass, 2026-12-11)."""
+    def judge(img):
+        H, W = img.shape[1], img.shape[2]
+        boxes = list(find_faces(to_pil(img)) or [])
+        if near:
+            cx, cy, r = near
+            boxes = [b for b in boxes if (((b[0] + b[2]) / 2 / W - cx) ** 2 + ((b[1] + b[3]) / 2 / H - cy) ** 2) ** 0.5 <= r]
+        if not boxes:
+            return 1.0 if need_face else 0.0
+        box = boxes[0]
+        return max(0.0, (box[3] - box[1]) / H / photo_ratio - HEAD_TOLERANCE)
+    return judge
 
 
 def read_photo(pe_clip, scene, read_json, ref_intro="", ref_keys=""):
@@ -493,6 +318,7 @@ BODY_MARKS = (" <Picture 2> is the same person's whole body: take the \"marks\" 
               "and mark on the arms, hands, legs, torso and back, each with its exact place and side.")
 
 
+
 def character_words(pe_clip, face_ref, key, read_json, body_ref=None):
     """{"person": woman|man, "hair": one sentence} for the character, from the 27B enhancer, cached in
     user/ghostai_hair_cache.json by key (the face image's hash)."""
@@ -528,5 +354,3 @@ def character_words(pe_clip, face_ref, key, read_json, body_ref=None):
     except OSError:
         pass
     return text
-
-

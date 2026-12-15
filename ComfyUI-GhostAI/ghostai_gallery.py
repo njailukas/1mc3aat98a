@@ -13,6 +13,8 @@ from PIL.PngImagePlugin import PngInfo
 import folder_paths
 import nodes
 
+from . import ghostai_dataset as D
+
 
 class GhostAIGallery:
     @classmethod
@@ -38,6 +40,18 @@ class GhostAIGallery:
             extra_pnginfo=None, unique_id=None):
         if remove_metadata is None:  # not set (API, older workflow): content is always saved clean
             remove_metadata = filename_prefix.startswith("ghostai_content")
+        # a Dataset job of the Content Generator: the takes go into output/datasets/<character>/ with their captions,
+        # always without metadata (ghostai_dataset.py)
+        # every take has a caption (the Content node writes them): "auto" on, the takes go straight into the dataset;
+        # off, they are normal results and their captions are kept aside for "+ Dataset" in the panel (2026-12-14)
+        job = D.dataset_job(prompt, unique_id) if os.path.basename(filename_prefix).startswith("ghostai_content") else None
+        caps = D.CAPTIONS.pop(job[2], None) if job else None
+        if job and job[1].get("auto", True):
+            name, ds, src = job
+            saved = D.save_takes(images, name, ds, caps)
+            h, w = images.shape[1], images.shape[2]
+            return {"ui": {"gx_images": saved, "gx_size": [f"{w}x{h}"], "gx_clean": [True], "images": saved,
+                           "gx_dataset": [D.safe_name(name)]}}
         # Content results are named after the character alone: "Mia_00001_.png" ("just
         # charactername_number", no "ghostai"); without a character they stay "ghostai_content_00001_.png"
         who = character_name(prompt, unique_id) if os.path.basename(filename_prefix).startswith("ghostai_content") else ""
@@ -48,6 +62,8 @@ class GhostAIGallery:
             saved = save_named(images, file_name.strip(), *((None, None) if remove_metadata else (prompt, extra_pnginfo)))
         elif remove_metadata:
             saved = save_clean(images, filename_prefix)
+            if job:
+                D.stash_captions(saved, job[0], caps)
         else:
             saved = nodes.SaveImage().save_images(images, filename_prefix, prompt, extra_pnginfo)["ui"]["images"]
         h, w = images.shape[1], images.shape[2]

@@ -1,15 +1,19 @@
-// GhostAI Content Generator panel.
+// GhostAI Content Generator panel: any real photo recreated with your character.
 //   01 Character: pick a saved character (same folders as the Character Sheet) or upload its angles one by one into the
 //      face / body rows. The section collapses to one line once everything is in.
-//   02 Create: "From image" (a photo for inspiration: it's described in words, never copied, + an optional Outfit photo) or
-//      "From prompt" (your own text). The frame picker on the right, with Images 1-4 and Create below it (like the
-//      other GhostAI workflows); results land in the GhostAI Gallery.
-// Real values live in hidden widgets (character, mode, scene_image, references, prompt, notes, aspect, generations, match).
-//   From image rebuilds the photo from scratch with the character (studied in detail, then rendered new by H3; never
-//   swapped). The "closeness" widget is unused and hidden.
+//   02 Photos: every photo is read in words and a whole new photo of the character is made from it (the Rebuild, which
+//      replaced the character swap on 2026-12-14), at the photo's own shape. One photo or a whole batch (2026-12-14):
+//      Create puts one job per photo in ComfyUI's queue, each with its own seed. Photos always show as small
+//      thumbnails with a ×, one or many. Every take gets a caption for LoRA training (written from the finished
+//      image); "New images go straight into the dataset" puts them in output/datasets/<character>/, otherwise the
+//      Gallery's "+ Dataset" does (ghostai_dataset.py). Notes and Rounds were removed on 2026-12-14. (Playground and
+//      From prompt were removed on 2026-12-14; a workflow saved with them still loads, see OLD_WIDGETS.)
+// Real values live in hidden widgets (character, scene_image, notes, generations, dataset); the batch's photos, the
+// dataset switch and trigger word are node properties (gx_batch, gx_auto, gx_trigger).
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { injectGhostTheme, h, ghostIcon, ghostPanel, sectionHead, segmented, hideWidget, ghostNodeChrome, dismissable } from "./ghost_ui.js";
+import { onlyPart } from "./ghostai_gallery.js";
+import { injectGhostTheme, h, ghostIcon, ghostPanel, sectionHead, segmented, toggle, hideWidget, ghostNodeChrome, dismissable } from "./ghost_ui.js";
 
 const LABEL = {
   face_front: "Face front", face_3q_left: "Face 3/4 left", face_profile_left: "Profile left", face_3q_right: "Face 3/4 right",
@@ -24,16 +28,22 @@ const EXPR_LABEL = { expr_soft_smile: "Soft smile", expr_big_smile: "Big smile",
 const ROWS = { face: ["face_profile_left", "face_3q_left", "face_front", "face_3q_right", "face_profile_right", "head_back"],
   body: ["body_side_left", "body_3q_left", "body_front", "body_3q_right", "body_side_right", "body_back"] };
 const ALL = Object.keys(LABEL);
-// Only an Outfit reference is offered: pose, hair and the other tags made H3 copy the reference person (tested).
-const OUTFIT_HINT = "Your character wears exactly this outfit (clothes, shoes and jewellery); the person in the photo is never copied.";
-const ASPECTS = ["photo", "1:1", "4:5", "3:4", "2:3", "9:16", "16:9", "3:2"];
-const AREA = 2048 * 2048;   // ~4 MP, same rounding as the node
+const AREA = 4096 * 4096;   // ~16 MP, H3's native size; same rounding as the node
 const sizeFor = (w, h) => { const k = Math.sqrt(AREA / (w * h)); return [Math.max(32, Math.round(w * k / 32) * 32), Math.max(32, Math.round(h * k / 32) * 32)]; };
-// From image renders at ~2 MP (multiple of 32) and restores at ~4 MP (multiple of 16), like ghostai_recreate.py
-const snap = (w, h, area, m) => { const k = Math.sqrt(area / (w * h)); return [Math.max(m, Math.round(w * k / m) * m), Math.max(m, Math.round(h * k / m) * m)]; };
-const exactSize = (w, h) => { const [a, b] = snap(w, h, 1448 * 1448, 32); return snap(a, b, 2048 * 2048, 16); };
+// a result is handed back at the photo's own size, at least ~4 MP (ghostai_content.out_size)
+const OUT_MIN_AREA = 2048 * 2048;
+const outSize = (pw, ph, w, h, own) => {
+  if (own && OUT_MIN_AREA <= pw * ph && pw * ph <= w * h) return [pw, ph];
+  const s = Math.min(1, Math.max(Math.sqrt(OUT_MIN_AREA / (w * h)), Math.sqrt((pw * ph) / (w * h))));
+  return [Math.max(32, Math.round(w * s)), Math.max(32, Math.round(h * s))];
+};
+// a workflow saved before 2026-12-14 has the old widget list: its values are put back by name (onConfigure)
+const OLD_WIDGETS = ["prompt_enhancer", "character", "mode", "scene_image", "references", "prompt", "notes", "aspect", "generations", "closeness"];
 const PANEL_W = 1180;
-const H_OPEN = 1250, H_SHUT = 820;   // +60: Images and Create sit under the frame picker now
+// the frame picker: fixed sizes, so the outline never depends on how tall the panel is at that moment (it was measured
+// while Hide was resizing the panel and spilled out of its box, 2026-12-11)
+const FCOL_W = 380, PREVIEW_H = 250;
+const H_OPEN = 1688, H_SHUT = 1268;   // 2026-12-14: as tall as the Gallery beside it (the photos box gets the room)   // +140 (2026-12-11): room for the bigger frame picker, nothing squeezed
 
 const ICONS = {
   people: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><path d="M15.5 5.6a3 3 0 0 1 0 5.8M17.5 14.4c1.7.6 2.8 2.2 3 4.6"/>',
@@ -41,8 +51,15 @@ const ICONS = {
   trash: '<path d="M4.5 7h15M10 4h4M6.5 7l1 12.5h9l1-12.5M10 11v5.5M14 11v5.5"/>', up: '<path d="M12 20V9M7 13.5l5-5 5 5M5 4h14"/>',
   play: '<path d="M8 5.5v13l10-6.5z"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
   photo: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M20.5 16l-5-5-8 8"/>',
-  text: '<path d="M5 6h14M5 11h14M5 16h9"/>',
+  stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/>', dl: '<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>',
 };
+// the trigger word a new dataset starts with (ghostai_dataset.default_trigger): Holly -> H0lly
+const defaultTrigger = (name) => {
+  const base = (name || "").replace(/[^A-Za-z0-9]/g, "") || "Character", swap = { a: "4", e: "3", i: "1", o: "0" };
+  for (let i = 1; i < base.length; i++) if (swap[base[i].toLowerCase()]) return base.slice(0, i) + swap[base[i].toLowerCase()] + base.slice(i + 1);
+  return `${base}1`;
+};
+const cleanTrigger = (t) => (t || "").trim().replace(/[^\w-]/g, "").slice(0, 40);
 const icon = (k, cls = "ico") => {
   const el = document.createElement("span");
   el.className = cls;
@@ -129,11 +146,9 @@ const CSS = String.raw`
 .gxct .ghint{margin-top:10px; text-align:center; font:500 10.5px/1.4 var(--gx-sans); color:var(--gx-faint)}
 /* 02 create */
 .gxct .create{flex:1; min-height:0; display:flex; flex-direction:column}
-.gxct .modes{width:380px}
-.gxct .modes .gx-seg button{display:flex; align-items:center; justify-content:center; gap:7px}
 .gxct .pane{display:none; flex:1; min-height:0; gap:32px; margin-top:22px}
 .gxct .pane.on{display:flex}
-.gxct .scene{position:relative; flex:none; width:290px; min-height:300px; border-radius:12px; border:1px dashed var(--gx-line-2); background:var(--gx-deep); overflow:hidden; cursor:pointer;
+.gxct .scene{position:relative; flex:1; min-width:0; min-height:300px; border-radius:12px; border:1px dashed var(--gx-line-2); background:var(--gx-deep); overflow:hidden; cursor:pointer;
   transition:border-color .25s, box-shadow .3s}
 .gxct .scene:hover{border-color:var(--gx-line-3)} .gxct .scene.has{border-style:solid}
 .gxct .scene.over{border-color:var(--gx-ecto); box-shadow:inset 0 0 40px rgba(var(--gx-glow-rgb),.18)}
@@ -152,57 +167,15 @@ const CSS = String.raw`
 .gxct .blk{display:flex; flex-direction:column; gap:10px}
 .gxct .lab{font:600 9.5px/1 var(--gx-sans); letter-spacing:.14em; text-transform:uppercase; color:var(--gx-faint)}
 .gxct .lab em{font-style:normal; color:var(--gx-dim); letter-spacing:.04em; text-transform:none; font-weight:500}
-.gxct .refs{display:grid; grid-template-columns:repeat(3,1fr); gap:10px}
-.gxct .refs.one{grid-template-columns:1fr}
-.gxct .refs.one .ref{flex-direction:row}
-.gxct .refs.one .ref .pic{flex:0 0 140px; height:176px; border-bottom:0; border-right:1px solid var(--gx-line)}
-.gxct .refs.one .ref .ctl{flex:1; min-width:0; justify-content:center; gap:10px; padding:14px 16px}
-.gxct .ref{position:relative; display:flex; flex-direction:column; border-radius:11px; border:1px solid var(--gx-line); background:rgba(var(--gx-w-rgb),.015); overflow:hidden}
-.gxct .ref .pic{position:relative; height:150px; background:var(--gx-deep); cursor:pointer; border-bottom:1px solid var(--gx-line)}
-.gxct .ref .pic img{position:absolute; inset:0; width:100%; height:100%; object-fit:contain}
-.gxct .ref .pic .ph{position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:7px; font:600 9px/1.35 var(--gx-sans);
-  letter-spacing:.1em; text-transform:uppercase; color:var(--gx-faint); text-align:center; padding:0 10px}
-.gxct .ref .pic .ph .ico{width:15px; height:15px}
-.gxct .ref .pic.over{box-shadow:inset 0 0 30px rgba(var(--gx-glow-rgb),.2)}
-.gxct .ref .ctl{display:flex; flex-direction:column; gap:7px; padding:9px}
-.gxct .ref.empty .ctl{opacity:.45; pointer-events:none}
-.gxct .sel{appearance:none; height:30px; border-radius:8px; border:1px solid var(--gx-line-2); background:var(--gx-deep); color:var(--gx-ecto); padding:0 28px 0 10px;
-  font:600 11px/1 var(--gx-sans); cursor:pointer; outline:none;
-  background-image:linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
-  background-position:calc(100% - 15px) 13px, calc(100% - 10px) 13px; background-size:5px 5px; background-repeat:no-repeat}
-.gxct .sel option{background:#0b0d12; color:#e8eef7}
 .gxct .inp{height:30px; border-radius:8px; border:1px solid var(--gx-line); background:rgba(var(--gx-w-rgb),.02); color:var(--gx-text); padding:0 10px;
   font:500 11px/1 var(--gx-sans); outline:none; min-width:0}
-.gxct .inp:focus, .gxct .txt:focus{border-color:var(--gx-line-3); box-shadow:var(--gx-glow-soft)}
-.gxct .ref .hint{font:500 9.5px/1.35 var(--gx-sans); color:var(--gx-faint); min-height:13px}
-.gxct .txt{flex:1; min-height:120px; resize:none; border-radius:11px; border:1px solid var(--gx-line-2); background:rgba(var(--gx-w-rgb),.02); color:var(--gx-text);
-  padding:12px 14px; font:500 13px/1.55 var(--gx-sans); outline:none}
-.gxct .pcol{flex:none; width:330px; display:flex; flex-direction:column; gap:10px}
-.gxct .fcol{flex:none; width:310px; display:flex; flex-direction:column; gap:10px; min-height:0}
+.gxct .inp:focus{border-color:var(--gx-line-3); box-shadow:var(--gx-glow-soft)}
+.gxct .about{display:flex; flex-direction:column; gap:8px; font:400 11.5px/1.55 var(--gx-sans); color:var(--gx-dim)}
+.gxct .about b{font:600 13px/1.3 var(--gx-sans); color:var(--gx-text)}
+.gxct .fcol{flex:none; width:${FCOL_W}px; display:flex; flex-direction:column; gap:10px; min-height:0}
+.gxct .fcol > *{flex-shrink:0}
 .gxct .fcol .lab.gap{margin-top:12px}
-.gxct .match{display:flex; flex-direction:column; gap:8px; padding-bottom:4px}
-.gxct .clorow{display:flex; align-items:baseline; justify-content:space-between; gap:10px}
-.gxct .clorow b{font:300 22px/1 var(--gx-sans); color:var(--gx-ecto); font-variant-numeric:tabular-nums; text-shadow:0 0 14px rgba(var(--gx-glow-rgb),.3)}
-.gxct .clorow span{font:600 9.5px/1.2 var(--gx-sans); letter-spacing:.1em; text-transform:uppercase; color:var(--gx-dim)}
-.gxct .clorange{appearance:none; -webkit-appearance:none; width:100%; height:4px; border-radius:4px; outline:none; cursor:pointer; margin:4px 0 0;
-  background:linear-gradient(90deg, var(--gx-ecto) 0%, var(--gx-ecto) var(--p,50%), var(--gx-line-2) var(--p,50%), var(--gx-line-2) 100%)}
-.gxct .clorange::-webkit-slider-thumb{-webkit-appearance:none; width:16px; height:16px; border-radius:50%; background:var(--gx-ecto); border:2px solid var(--gx-bg);
-  box-shadow:0 0 0 1px var(--gx-ecto), var(--gx-glow); transition:transform .15s}
-.gxct .clorange::-moz-range-thumb{width:14px; height:14px; border-radius:50%; background:var(--gx-ecto); border:2px solid var(--gx-bg); box-shadow:var(--gx-glow)}
-.gxct .cloends{display:flex; justify-content:space-between; font:600 8.5px/1 var(--gx-sans); letter-spacing:.1em; text-transform:uppercase; color:var(--gx-faint)}
-.gxct .mhint{font:400 10.5px/1.45 var(--gx-sans); color:var(--gx-dim)}
-.gxct .fcol.withmatch .asp{height:38px} .gxct .fcol.withmatch .preview{min-height:76px}
-.gxct .aspects{display:grid; grid-template-columns:repeat(4,1fr); gap:8px}
-.gxct .asp{appearance:none; cursor:pointer; height:64px; border-radius:10px; border:1px solid var(--gx-line); background:var(--gx-raise);
-  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; color:var(--gx-dim); font:600 11px/1 var(--gx-sans); letter-spacing:.05em;
-  transition:border-color .25s var(--gx-ease), color .25s var(--gx-ease), box-shadow .35s var(--gx-ease), background .25s, transform .12s}
-.gxct .asp i{display:block; border:1.5px solid currentColor; border-radius:2px; transition:box-shadow .3s}
-.gxct .asp.on i{box-shadow:0 0 8px rgba(var(--gx-glow-rgb),.6)}
-.gxct .asp i.ph{border-style:dashed}
-.gxct .asp:hover{color:var(--gx-text); border-color:var(--gx-line-2)}
-.gxct .asp:active{transform:scale(.96)}
-.gxct .asp.on{color:var(--gx-ecto); border-color:var(--gx-line-3); background:rgba(var(--gx-acc-rgb),.06); box-shadow:var(--gx-glow-soft)}
-.gxct .preview{position:relative; flex:1; min-height:110px; border-radius:11px; border:1px solid var(--gx-line); overflow:hidden; background-color:rgba(var(--gx-w-rgb),.012);
+.gxct .preview{position:relative; flex:none; height:${PREVIEW_H}px; border-radius:12px; border:1px solid var(--gx-line); overflow:hidden; background-color:rgba(var(--gx-w-rgb),.012);
   background-image:radial-gradient(rgba(var(--gx-acc-rgb),.16) 1px, transparent 1.2px); background-size:12px 12px; background-position:6px 6px}
 .gxct .preview .tag{position:absolute; font:600 9px/1 var(--gx-sans); letter-spacing:.1em; color:var(--gx-faint); text-transform:uppercase}
 .gxct .preview .tag.tl{top:9px; left:10px} .gxct .preview .tag.br{bottom:9px; right:10px; color:var(--gx-ecto-2)}
@@ -210,9 +183,9 @@ const CSS = String.raw`
   background:linear-gradient(180deg,rgba(var(--gx-acc-rgb),.07),rgba(var(--gx-acc-rgb),.02)); box-shadow:var(--gx-glow), inset 0 0 24px rgba(var(--gx-glow-rgb),.08);
   transition:width .55s var(--gx-ease), height .55s var(--gx-ease)}
 .gxct .readout{display:flex; align-items:baseline; justify-content:space-between}
-.gxct .readout b{font:300 19px/1 var(--gx-sans); color:var(--gx-ecto); font-variant-numeric:tabular-nums; text-shadow:0 0 14px rgba(var(--gx-glow-rgb),.3); white-space:nowrap}
+.gxct .readout b{font:300 22px/1 var(--gx-sans); color:var(--gx-ecto); font-variant-numeric:tabular-nums; text-shadow:0 0 14px rgba(var(--gx-glow-rgb),.3); white-space:nowrap}
 .gxct .readout b em{font-style:normal; color:var(--gx-faint); font-size:13px; margin:0 5px}
-.gxct .readout span{font:600 8.5px/1 var(--gx-sans); letter-spacing:.1em; color:var(--gx-dim); text-transform:uppercase}
+.gxct .readout span{font:600 10px/1 var(--gx-sans); letter-spacing:.1em; color:var(--gx-dim); text-transform:uppercase}
 .gxct .gens{width:100%}
 .gxct .gens button{white-space:nowrap}
 .gxct .gnhint{margin-top:-2px; font:600 9.5px/1.3 var(--gx-sans); letter-spacing:.08em; text-transform:uppercase; color:var(--gx-faint); text-align:left}
@@ -223,6 +196,25 @@ const CSS = String.raw`
 .gxct .runb.busy{position:relative; overflow:hidden}
 .gxct .runb.busy::after{content:""; position:absolute; inset:0; background:linear-gradient(100deg, transparent 30%, rgba(var(--gx-acc-rgb),.25) 50%, transparent 70%);
   background-size:250% 100%; animation:gxct-sh 1.2s linear infinite}
+.gxct .scene .bgrid{position:absolute; inset:50px 14px 14px; overflow-y:auto; display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:12px; align-content:start}
+.gxct .scene .bt{position:relative; aspect-ratio:4/5; border-radius:10px; overflow:hidden; background:var(--gx-panel); border:1px solid var(--gx-line)}
+.gxct .scene .bt img{object-fit:cover}
+.gxct .scene .bt .bx{position:absolute; right:6px; top:6px; z-index:2; width:28px; height:28px; border-radius:8px; display:none; align-items:center; justify-content:center;
+  background:rgba(var(--gx-bg-rgb),.85); color:var(--gx-text); cursor:pointer}
+.gxct .scene .bt .bx{display:flex} .gxct .scene .bt .bx:hover{color:#ff7b7b} .gxct .scene .bt .bx .ico{width:14px; height:14px}
+.gxct .scene .bt.add .ico{width:22px; height:22px}
+.gxct .fcol .ds{margin-bottom:12px}
+.gxct .scene .bt.add{display:flex; align-items:center; justify-content:center; border-style:dashed; color:var(--gx-ecto)}
+.gxct .ds{display:flex; flex-direction:column; gap:10px; padding:14px; border-radius:11px; border:1px solid var(--gx-line); background:rgba(var(--gx-w-rgb),.015)}
+.gxct .ds .dsrow{display:flex; align-items:center; justify-content:space-between; gap:12px}
+.gxct .ds .dsrow b{font:600 12.5px/1.3 var(--gx-sans); color:var(--gx-text)}
+.gxct .ds .dshint{font:400 10.5px/1.45 var(--gx-sans); color:var(--gx-dim)}
+.gxct .ds .trig{display:flex; align-items:center; gap:10px} .gxct .ds .trig .inp{flex:1; height:32px}
+.gxct .ds .trig span{font:600 9.5px/1 var(--gx-sans); letter-spacing:.12em; text-transform:uppercase; color:var(--gx-faint); white-space:nowrap}
+.gxct .ds.off .trig, .gxct .ds.off .dsfoot{opacity:.4; pointer-events:none}
+.gxct .ds .dsfoot{display:flex; align-items:center; justify-content:space-between; gap:10px; font:500 10.5px/1.4 var(--gx-sans); color:var(--gx-dim)}
+.gxct .ds .dsfoot .gx-btn{height:30px; display:flex; align-items:center; gap:7px; font-size:10px; white-space:nowrap}
+.gxct .runb.stop{background:transparent; color:#ffb4a8; border-color:rgba(255,140,120,.45); box-shadow:none}
 .gxct .status{min-height:30px; font:500 11px/1.4 var(--gx-sans); color:var(--gx-faint); text-align:center}
 .gxct .status.warn{color:#ffb4a8}
 .gxct .modal{position:absolute; inset:0; z-index:20; display:none; align-items:center; justify-content:center; background:rgba(var(--gx-bg-rgb),.72); backdrop-filter:blur(3px)}
@@ -259,15 +251,20 @@ async function post(route, data) {
   if (!r.ok) throw new Error(await r.text());
   return r.json();
 }
-const filePicker = (cb) => {
+const filePicker = (cb, multiple = false) => {
   const f = h("input", { type: "file", accept: "image/*", style: { display: "none" } });
-  f.addEventListener("change", () => { if (f.files[0]) cb(f.files[0]); f.value = ""; });
+  if (multiple) f.multiple = true;
+  f.addEventListener("change", () => { if (f.files.length) cb(multiple ? [...f.files] : f.files[0]); f.value = ""; });
   return f;
 };
-const droppable = (el, cb) => {
+const droppable = (el, cb, multiple = false) => {
   el.addEventListener("dragover", (e) => { e.preventDefault(); e.stopPropagation(); el.classList.add("over"); });
   el.addEventListener("dragleave", () => el.classList.remove("over"));
-  el.addEventListener("drop", (e) => { e.preventDefault(); e.stopPropagation(); el.classList.remove("over"); const f = e.dataTransfer.files[0]; if (f) cb(f); });
+  el.addEventListener("drop", (e) => {
+    e.preventDefault(); e.stopPropagation(); el.classList.remove("over");
+    const fs = [...e.dataTransfer.files];
+    if (fs.length) cb(multiple ? fs : fs[0]);
+  });
 };
 const quiet = (el) => { el.addEventListener("keydown", (e) => e.stopPropagation()); return el; };
 
@@ -277,8 +274,7 @@ function setup(node) {
   ghostNodeChrome(node);
   const W = (n) => node.widgets.find((x) => x.name === n);
   const setW = (n, v) => { const x = W(n); if (x) { x.value = v; x.callback?.(v); } };
-  ["prompt_enhancer", "character", "mode", "scene_image", "references", "prompt", "notes", "aspect", "generations", "closeness"].forEach((n) => W(n) && hideWidget(W(n)));
-  const exact = () => (W("mode").value || "recreate") === "recreate";
+  ["prompt_enhancer", "character", "scene_image", "notes", "generations", "dataset"].forEach((n) => W(n) && hideWidget(W(n)));
   node.properties = node.properties || {};
 
   let chars = [];
@@ -287,10 +283,6 @@ function setup(node) {
   let running = false;
   const charJson = () => { try { return JSON.parse(W("character").value || "{}"); } catch { return {}; } };
   const curName = () => charJson().name || "";
-  // only Outfit references are used now (older workflows may still hold other tags: those are ignored, like in the node)
-  const refsOf = () => { try { const r = JSON.parse(W("references").value || "[]"); return Array.isArray(r) ? r.filter((x) => x && (x.tag || "outfit") === "outfit").slice(0, 1) : []; } catch { return []; } };
-  const setRefs = (r) => setW("references", JSON.stringify(r));
-
   // ---------- frame + header
   const { root, body } = ghostPanel();
   root.classList.add("gxct");
@@ -351,123 +343,99 @@ function setup(node) {
   const charSec = h("div", { class: "sec" }, h("div", { class: "sechead" }, sectionHead("01", "Character"), count, foldBtn), strip, graph, ghint);
   foldBtn.addEventListener("click", () => { node.properties.gx_folded = !node.properties.gx_folded; refresh(); fitNode(); });
 
-  // ---------- 02 create
-  const modeSeg = segmented([{ value: "recreate", label: "From image" }, { value: "prompt", label: "From prompt" }], W("mode").value || "recreate",
-    (v) => { setW("mode", v); refresh(); });
-  modeSeg.el.classList.add("modes");
-  [...modeSeg.el.querySelectorAll("button")].forEach((b, i) => b.prepend(icon(i ? "text" : "photo")));
-
-  // from image: a photo for inspiration (described in words, never handed to the image model)
+  // ---------- 02 photos
+  // the photo (or the batch of photos) to recreate with the character
+  // kept as a JSON string: a list in node.properties came back from a saved workflow as {"0": ..., "1": ...}
+  const photos = () => {
+    let b = node.properties.gx_batch;
+    if (typeof b === "string") { try { b = JSON.parse(b); } catch { b = []; } }
+    else if (b && typeof b === "object" && !Array.isArray(b)) b = Object.values(b);
+    if (Array.isArray(b) && b.length) return b.filter((x) => typeof x === "string" && x);
+    const v = W("scene_image").value;
+    return v ? [v] : [];
+  };
+  const setPhotos = (list) => { node.properties.gx_batch = JSON.stringify(list); setW("scene_image", list[0] || ""); refresh(); };
   const sceneImg = h("img", { alt: "", draggable: "false" });
-  sceneImg.addEventListener("load", () => refresh());   // its shape drives the "Photo" frame
-  const sceneHint = h("span", {}, "");
-  const sceneTitle = h("b", {}, "");
-  const scenePh = h("div", { class: "ph" }, icon("up"), sceneTitle, sceneHint);
-  const sceneBadge = h("span", { class: "badge" }, "Inspiration");
-  const sceneX = h("span", { class: "xbtn", title: "Remove" }, icon("x"));
-  const scenePick = filePicker((f) => uploadScene(f));
-  const scene = h("div", { class: "scene" }, sceneImg, scenePh, sceneBadge, sceneX, scenePick);
+  sceneImg.addEventListener("load", () => refresh());   // its shape drives the frame readout
+  const scenePh = h("div", { class: "ph" }, icon("up"), h("b", {}, "Upload the photos to recreate with your character"),
+    h("span", {}, "One photo, or as many as you like (select or drop several at once). One clearly visible person in each. You get a new photo of your character in the same pose, expression, outfit, place and light."));
+  const sceneX = h("span", { class: "xbtn", title: "Remove all" }, icon("x"));
+  const scenePick = filePicker((fs) => uploadScenes(fs), true);
+  const badge = h("span", { class: "badge" }, "Photo");
+  const bgrid = h("div", { class: "bgrid" });
+  bgrid.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
+  // sceneImg is not shown (the photos are thumbnails): it only measures the first photo for the frame readout
+  const scene = h("div", { class: "scene" }, bgrid, scenePh, badge, sceneX, scenePick);
   scene.addEventListener("click", () => scenePick.click());
-  sceneX.addEventListener("click", (e) => { e.stopPropagation(); setW("scene_image", ""); refresh(); });
-  droppable(scene, (f) => uploadScene(f));
-
-  // tagged references (both modes)
-  const refEls = [0].map((i) => {
-    const img = h("img", { alt: "", draggable: "false" });
-    const ph = h("div", { class: "ph" }, icon("plus"), "Add an outfit photo");
-    const x = h("span", { class: "xbtn", title: "Remove" }, icon("x"));
-    const pick = filePicker((f) => uploadRef(i, f));
-    const pic = h("div", { class: "pic" }, img, ph, x, pick);
-    pic.addEventListener("click", () => pick.click());
-    droppable(pic, (f) => uploadRef(i, f));
-    const noteIn = quiet(h("input", { class: "inp", placeholder: "Note (optional), e.g. only the jacket", spellcheck: "false" }));
-    const hint = h("div", { class: "hint" }, OUTFIT_HINT);
-    const el = h("div", { class: "ref" }, pic, h("div", { class: "ctl" }, noteIn, hint));
-    const edit = (fn) => { const r = refsOf(); while (r.length <= i) r.push(null); r[i] = r[i] ? fn({ ...r[i] }) : r[i]; setRefs(r.map((x) => x || { image: "", tag: "outfit", note: "" })); refresh(); };
-    noteIn.addEventListener("change", () => edit((r) => ({ ...r, note: noteIn.value })));
-    x.addEventListener("click", (e) => { e.stopPropagation(); edit((r) => ({ ...r, image: "" })); });
-    return { el, img, ph, x, noteIn, hint };
-  });
-  const refsLab = h("div", { class: "lab" }, "Outfit ", h("em", {}, "· optional: a photo of the outfit to wear"));
-  const refsBox = h("div", { class: "refs one" }, ...refEls.map((r) => r.el));
-  const notesIn = quiet(h("input", { class: "inp", placeholder: "Notes (optional): small changes, e.g. “smiling with teeth”, “no glasses”", spellcheck: "false" }));
-  notesIn.addEventListener("change", () => setW("notes", notesIn.value));
-  // the frame picker (both tabs): ratio buttons, a live outline of the output and its exact size
-  const aspBtns = ASPECTS.map((a) => {
-    const [x, y] = a === "photo" ? [3, 4] : a.split(":").map(Number), sc = 22 / Math.max(x, y);
-    const b = h("button", { type: "button", class: "asp", title: a === "photo" ? "The inspiration photo's own shape" : a },
-      h("i", { class: a === "photo" ? "ph" : "", style: { width: `${Math.round(x * sc)}px`, height: `${Math.round(y * sc)}px` } }), a === "photo" ? "Photo" : a);
-    b.dataset.a = a;
-    b.addEventListener("click", () => { setW("aspect", a); refresh(); });
-    return b;
-  });
+  sceneX.addEventListener("click", (e) => { e.stopPropagation(); setPhotos([]); });
+  droppable(scene, (fs) => uploadScenes(fs), true);
+  function drawBatch(list) {
+    bgrid.replaceChildren(...list.map((ref, i) => {
+      const x = h("span", { class: "bx", title: "Remove this photo" }, icon("x"));
+      x.addEventListener("click", (e) => { e.stopPropagation(); setPhotos(photos().filter((_, j) => j !== i)); });
+      const t = h("div", { class: "bt", title: parseRef(ref).filename }, h("img", { src: thumbUrl(parseRef(ref), 200), alt: "", draggable: "false" }), x);
+      t.addEventListener("click", (e) => e.stopPropagation());
+      return t;
+    }), h("div", { class: "bt add", title: "Add more photos" }, icon("plus")));
+  }
+  if (W("notes")?.value) W("notes").value = "";   // notes are gone from the panel: an old workflow's note never applies unseen
+  // the right column: the output frame (always the photo's own shape) and its exact size
   const frame = h("div", { class: "frame" });
-  const ratioTag = h("span", { class: "tag br" }, "");
-  const preview = h("div", { class: "preview" }, h("span", { class: "tag tl" }, "Output"), frame, ratioTag);
-  const sizeOut = h("b", {}, "—"), mpOut = h("span", {}, "4 MP");
-  // how close the recreation stays to the photo (From image only): sets the re-render strength
-  const cloVal = h("b", {}, "50"), cloLab = h("span", {}, "");
-  const cloRange = h("input", { type: "range", class: "clorange", min: "0", max: "100", step: "5", value: "50",
-    title: "How close the recreation stays to the photo" });
-  const cloText = (v) => (v >= 75 ? "Very close" : v >= 40 ? "Close" : "Freer");
-  const showClo = (v) => { cloVal.textContent = String(v); cloLab.textContent = cloText(v); cloRange.style.setProperty("--p", `${v}%`); };
-  for (const ev of ["pointerdown", "mousedown", "keydown"]) cloRange.addEventListener(ev, (e) => e.stopPropagation());
-  cloRange.addEventListener("input", () => { const v = Number(cloRange.value); setW("closeness", v); showClo(v); });
-  const matchHint = h("div", { class: "mhint" }, "Higher keeps the photo's layout, light and pose tighter; lower lets more of your character's own body and look through.");
-  const matchBox = h("div", { class: "match" }, h("div", { class: "lab" }, "Closeness to the photo"),
-    h("div", { class: "clorow" }, cloVal, cloLab), cloRange, h("div", { class: "cloends" }, h("span", {}, "Freer"), h("span", {}, "Very close")), matchHint);
-  const aspBox = h("div", { class: "aspects" }, ...aspBtns);
-  const frameLab = h("div", { class: "lab" }, "Frame");
-  const frameCol = h("div", { class: "fcol" }, matchBox, frameLab, aspBox, preview,
-    h("div", { class: "readout" }, sizeOut, mpOut));
-  new ResizeObserver(() => layoutFrame()).observe(preview);
-  function outShape() {   // [ratio w, ratio h, label] of what will be rendered
-    const a = W("aspect").value || "photo";   // From image too: "Photo" keeps the photo's shape, any other ratio reframes it
-    if (a === "photo" || !ASPECTS.includes(a)) {
-      if (W("mode").value === "recreate" && sceneImg.naturalWidth && W("scene_image").value) return [sceneImg.naturalWidth, sceneImg.naturalHeight, "Photo"];
-      return [4, 5, W("mode").value === "recreate" ? "Photo" : "4:5"];
-    }
-    const [x, y] = a.split(":").map(Number);
-    return [x, y, a];
-  }
+  const preview = h("div", { class: "preview" }, h("span", { class: "tag tl" }, "Output"), frame, h("span", { class: "tag br" }, "Photo"));
+  const sizeOut = h("b", {}, "—"), mpOut = h("span", {}, "16 MP");
   function layoutFrame() {
-    const [x, y, label] = outShape();
-    const pw = (preview.clientWidth || 200) - 44, ph = (preview.clientHeight || 120) - 36;
-    const k = Math.min(pw / x, ph / y);
+    const sv = W("scene_image").value, pw = sceneImg.naturalWidth, ph = sceneImg.naturalHeight;
+    const [x, y] = sv && pw ? [pw, ph] : [4, 5];
+    const bw = FCOL_W - 2 - 44, bh = PREVIEW_H - 2 - 40, k = Math.min(bw / x, bh / y);
     frame.style.width = `${Math.max(8, Math.round(x * k))}px`; frame.style.height = `${Math.max(8, Math.round(y * k))}px`;
-    ratioTag.textContent = label;
-    const [w, hh] = sizeFor(x, y);
+    let [w, hh] = sizeFor(x, y);
+    if (sv && pw) [w, hh] = outSize(pw, ph, w, hh, true);
     sizeOut.replaceChildren(String(w), h("em", {}, "×"), String(hh));
+    mpOut.textContent = `${(w * hh / 1e6).toFixed(1)} MP`;
   }
-  const recreatePane = h("div", { class: "pane" }, scene,
-    h("div", { class: "side" }, h("div", { class: "blk" }, refsLab, refsBox), h("div", { class: "blk" }, h("div", { class: "lab" }, "Notes"), notesIn)));
-
-  // from prompt
-  const promptIn = quiet(h("textarea", { class: "txt", spellcheck: "false",
-    placeholder: "Describe the image: where they are, what they wear and do, the light and the kind of photo.\nE.g. sitting at a café table in Paris, holding a coffee, beige trench coat, golden hour, candid phone photo" }));
-  promptIn.addEventListener("change", () => setW("prompt", promptIn.value));
-  promptIn.addEventListener("input", () => setW("prompt", promptIn.value));
-  const refsBox2 = h("div", { class: "refs one" });
-  const promptPane = h("div", { class: "pane" },
-    h("div", { class: "pcol" }, h("div", { class: "lab" }, "Prompt"), promptIn),
-    h("div", { class: "side" }, h("div", { class: "blk" }, h("div", { class: "lab" }, "Outfit ", h("em", {}, "· optional: a photo of the outfit to wear")), refsBox2)));
-
+  // LoRA dataset: every take gets a caption; the switch says whether new takes go straight into the dataset
+  // (output/datasets/<character>/) or wait in the Gallery for "+ Dataset"
+  let dsInfo = null;   // /ghostai/dataset of the current character: { trigger, kept, ... }
+  const autoOn = () => node.properties.gx_auto !== false;
+  const dsBox = h("div", { class: "ds" });
+  const autoSw = toggle(autoOn(), (v) => { node.properties.gx_auto = v; refresh(); });
+  const trigIn = quiet(h("input", { class: "inp", spellcheck: "false", title: "The word your LoRA is trained on: every caption starts with it" }));
+  trigIn.addEventListener("change", () => { node.properties.gx_trigger = cleanTrigger(trigIn.value); refresh(); });
+  const dsCount = h("span", {}, "");
+  const dsHint = h("div", { class: "dshint" }, "");
+  dsBox.append(
+    h("div", { class: "dsrow" }, h("b", {}, "Add new images to the dataset"), autoSw.el),
+    h("div", { class: "trig" }, h("span", {}, "Trigger word"), trigIn));
+  const trigger = () => cleanTrigger(node.properties.gx_trigger) || dsInfo?.trigger || defaultTrigger(curName());
+  // what the node gets: captions always, the trigger word, and the switch (the Gallery reads it)
+  const dsTag = (batchId = "") => JSON.stringify({ ...(batchId ? { batch: batchId } : {}), captions: true, trigger: trigger(), auto: autoOn() });
+  async function loadDataset() {
+    const n = curName();
+    if (!n) { dsInfo = null; return refresh(); }
+    try {
+      const r = await api.fetchApi(`/ghostai/dataset?name=${encodeURIComponent(n)}`, { cache: "no-store" });
+      dsInfo = r.ok ? await r.json() : null;
+    } catch { dsInfo = null; }
+    refresh();
+  }
+  const aboutText = h("div", { class: "about" },
+    h("b", {}, "A new photo, built from yours."),
+    h("span", {}, "Same pose, outfit, place and light. Your character's own face and body. One clearly visible person per photo."));
   const gens = segmented([1, 2, 3, 4].map((n) => ({ value: n, label: String(n) })), W("generations").value || 1,
     (v) => { setW("generations", v); refresh(); });
   const gensHint = h("div", { class: "gnhint" }, "");
   gens.el.classList.add("gens");
   const runBtn = h("button", { type: "button", class: "gx-btn runb" }, icon("play"), h("span", {}, "Create"));
   const status = h("div", { class: "status" }, "");
-  runBtn.addEventListener("click", () => {
-    const why = missing();
-    if (why) return note(why);
-    running = true; refresh();
-    app.queuePrompt(0, 1);
-  });
-  // Images 1-4, Create and the status sit under the frame picker, like in the other GhostAI workflows
-  frameCol.append(h("div", { class: "lab gap" }, "Images"), gens.el, gensHint, runBtn, status);
-  const create = h("div", { class: "sec create" }, h("div", { class: "sechead" }, sectionHead("02", "Create"), modeSeg.el),
-    recreatePane, promptPane);
+  runBtn.addEventListener("click", () => (running ? stopBatch() : startBatch()));
+  // Images 1-4, Create and the status sit under the frame, like in the other GhostAI workflows
+  const frameCol = h("div", { class: "fcol" }, h("div", { class: "lab" }, "Frame · always the photo's own"), preview,
+    h("div", { class: "readout" }, sizeOut, mpOut), h("div", { class: "lab gap" }, "Images per photo"), gens.el, gensHint,
+    runBtn, status);
+  // the photos get the whole left side; the dataset switch sits on top of the right column (2026-12-14)
+  frameCol.prepend(h("div", { class: "lab" }, "LoRA dataset"), dsBox);
+  const photoPane = h("div", { class: "pane on" }, scene, frameCol);
+  const create = h("div", { class: "sec create" }, h("div", { class: "sechead" }, sectionHead("02", "Photos")), photoPane);
   body.append(h("div", { class: "main" }, charSec, create), modal);
 
   // ---------- characters
@@ -479,6 +447,8 @@ function setup(node) {
       if (LABEL[k] || (EXPR_LABEL[k] && (c.kept || []).includes(k))) angles[k] = `${f.subfolder}/${f.filename} [output]`;
     setW("character", JSON.stringify({ name: c.name, angles }));
     refresh();
+    // the Gallery shows only this character's images
+    for (const g of app.graph?._nodes || []) if (g.type === "GhostAIGallery") g._gxRefreshHistory?.();
   }
   function adoptFromList() {
     const n = curName();
@@ -567,37 +537,127 @@ function setup(node) {
     } catch (err) { note(`Upload failed: ${err.message || err}`); }
     busyTiles.delete(k); refresh();
   }
-  async function uploadScene(f) {
-    if (!f?.type?.startsWith("image/")) return;
-    try { setW("scene_image", await upload(f)); refresh(); } catch (err) { note(`Upload failed: ${err.message || err}`); }
+  async function uploadScenes(fs) {
+    fs = (Array.isArray(fs) ? fs : [fs]).filter((f) => f?.type?.startsWith("image/"));
+    const refs = [];
+    for (const [i, f] of fs.entries()) {
+      if (fs.length > 1) note(`Uploading ${i + 1} of ${fs.length}…`);
+      try { refs.push(await upload(f)); } catch (err) { note(`Upload failed: ${err.message || err}`); }
+    }
+    if (refs.length) { setPhotos([...photos(), ...refs]); if (fs.length > 1) note(`${refs.length} photos added`); }
   }
-  async function uploadRef(i, f) {
-    if (!f?.type?.startsWith("image/")) return;
+
+  // ---------- the batch: one job per photo in ComfyUI's queue, tagged with a batch id (in the "dataset" input) so the
+  // panel can count and stop them, also after a page reload
+  let batch = null;    // the batch started here: { id, total, queued, out, workflow, list, tag }
+  let inQueue = 0, nowRunning = false;
+  const batchOf = (nd) => { try { return JSON.parse(nd?.inputs?.dataset || "{}").batch || ""; } catch { return ""; } };
+  async function ourJobs() {   // this node's batch jobs in ComfyUI's queue: [prompt id, running?]
+    const q = await (await api.fetchApi("/queue", { cache: "no-store" })).json();
+    const out = [];
+    for (const [items, run] of [[q.queue_running || [], true], [q.queue_pending || [], false]])
+      for (const it of items)
+        for (const nd of Object.values(it?.[2] || {}))
+          if (nd?.class_type === "GhostAIContent" && batchOf(nd)) { out.push([it[1], run]); break; }
+    return out;
+  }
+  // ComfyUI's own reason ("Required input is missing: model"), not just "Prompt execution failed"
+  function queueError(err) {
+    const ne = err?.response?.node_errors || err?.node_errors;
+    const first = ne && Object.values(ne)[0];
+    const e = first?.errors?.[0];
+    return e ? `${first.class_type}: ${e.message}${e.details ? ` (${e.details})` : ""}` : err?.message || String(err);
+  }
+  async function queueAll() {
+    const b = batch;
+    b.queueing = true;
+    // each photo its own seed: the Seed node's value plus a step per photo
+    const nz = b.out[b.nid].inputs.noise, seedNode = Array.isArray(nz) ? String(nz[0]) : null;
+    // the Seed node's "randomize" only acts on ComfyUI's own Run button: Create picks a new seed itself, unless the
+    // Seed node is set to fixed (then the same seeds again, to repeat a batch)
+    const sn = seedNode ? app.graph.getNodeById(Number(seedNode)) : null;
+    const ctl = sn?.widgets?.find((w) => w.name === "control_after_generate")?.value;
+    let base = Number(b.out[seedNode]?.inputs?.noise_seed ?? 0);
+    if (ctl !== "fixed") {
+      base = Math.floor(Math.random() * 2 ** 40);
+      const sw = sn?.widgets?.find((w) => w.name === "noise_seed");
+      if (sw) sw.value = base;   // the Seed node shows the seed of the first photo
+    }
     try {
-      const name = await upload(f);
-      const r = refsOf();
-      while (r.length <= i) r.push({ image: "", tag: "outfit", note: "" });
-      r[i] = { note: "", ...(r[i] || {}), tag: "outfit", image: name };
-      setRefs(r); refresh();
-    } catch (err) { note(`Upload failed: ${err.message || err}`); }
+      for (const [i, ref] of b.list.entries()) {
+        if (b.stopped) return;
+        const out = JSON.parse(JSON.stringify(b.out));
+        Object.assign(out[b.nid].inputs, { scene_image: ref, dataset: b.tag, notes: "" });
+        if (out[seedNode]?.inputs && "noise_seed" in out[seedNode].inputs) out[seedNode].inputs.noise_seed = (base + 104729 * i) % 2 ** 48;
+        await api.queuePrompt(0, { output: out, workflow: b.workflow });
+        b.queued++;
+      }
+    } finally { b.queueing = false; }
+  }
+  async function startBatch() {
+    const why = missing();
+    if (why) return note(why);
+    let p;
+    try { p = await app.graphToPrompt(); } catch (err) { return note(`Couldn't start: ${err.message || err}`); }
+    const nid = String(node.id);
+    if (!p?.output?.[nid]) return note("Couldn't start: this node isn't part of the workflow's run.");
+    node.properties.gx_trigger = trigger(); trigIn.value = trigger();
+    const id = `b${Date.now().toString(36)}`;
+    // only this node and its Gallery (an Upscaler in the same workflow doesn't run with every photo)
+    const gals = app.graph._nodes.filter((n) => n.type === "GhostAIGallery").map((n) => n.id);
+    batch = { id, nid, list: photos(), queued: 0, out: onlyPart(p.output, [nid, ...gals]), workflow: p.workflow, tag: dsTag(id) };
+    running = true; refresh();
+    try { await queueAll(); } catch (err) { note(`Couldn't queue: ${queueError(err)}`); }
+    watch(1200);
+  }
+  async function stopBatch() {
+    if (batch) batch.stopped = true;
+    let jobs = [];
+    try { jobs = await ourJobs(); } catch {}
+    const ids = jobs.filter(([, run]) => !run).map(([id]) => id);
+    if (ids.length) {
+      try { await api.fetchApi("/queue", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ delete: ids }) }); }
+      catch (err) { return note(`Couldn't stop: ${err.message || err}`); }
+    }
+    note(`Stopping: ${jobs.some(([, run]) => run) ? "the image being made now finishes, " : ""}${ids.length} taken out of the queue`);
+    sync();
+  }
+  let pollT = null;
+  const watch = (ms = 3000) => { clearTimeout(pollT); pollT = setTimeout(() => { if (node.graph) sync(); }, ms); };
+  let syncing = false;   // one check at a time: two at once each topped up a round
+  async function sync() {
+    if (syncing) return watch(800);
+    syncing = true;
+    try { await syncNow(); } finally { syncing = false; }
+  }
+  async function syncNow() {
+    let jobs;
+    try { jobs = await ourJobs(); } catch { return watch(); }
+    const before = inQueue;
+    inQueue = jobs.length; nowRunning = jobs.some(([, run]) => run);
+    if (inQueue < before) loadDataset();
+    running = inQueue > 0 || !!batch?.queueing;
+    if (!running && batch) { batch = null; loadDataset(); }
+    refresh();
+    if (running) watch();
   }
 
   // ---------- state checks
   const angles = () => charJson().angles || {};
   function missing() {
     if (!angles().face_front) return "Add the character's Face front first (01 Character).";
-    if (W("mode").value === "prompt") return (W("prompt").value || "").trim() ? "" : "Write a prompt first.";
-    return W("scene_image").value ? "" : "Upload the photo to recreate first.";
+    if (!photos().length) return "Upload the photo to recreate first.";
+    if (!trigger()) return "Type a trigger word for the dataset first.";
+    return "";
   }
-  node._gxBusy = (on) => { if (!on && running) { running = false; } refresh(); };
+  node._gxBusy = () => sync();
   node._gxContentDone = (info) => {
-    running = false;
     if (info?.used) status.dataset.used = `Used ${info.used.map((k) => LABEL[k] || EXPR_LABEL[k] || k).join(" · ")}`;
-    refresh();
+    sync();
   };
   // the Gallery compares results with the scene photo
   node._gxEditSource = () => {
-    if (W("mode").value !== "recreate" || !W("scene_image").value) return null;
+    if (!W("scene_image").value || photos().length > 1) return null;   // a batch: which photo a result came from isn't known here
     return parseRef(W("scene_image").value);
   };
 
@@ -636,64 +696,46 @@ function setup(node) {
     foldBtn.lastChild.textContent = folded ? "Show" : "Hide";
     strip.replaceChildren(...ALL.map((k) => (a[k] ? h("img", { src: thumbUrl(parseRef(a[k]), 160, v), alt: "", title: LABEL[k] }) : h("i", { title: `${LABEL[k]} missing` }))));
 
-    const mode = W("mode").value || "recreate";
-    modeSeg.set(mode);
-    recreatePane.classList.toggle("on", mode === "recreate");
-    promptPane.classList.toggle("on", mode === "prompt");
-    // the reference cards live in whichever pane is showing
-    (mode === "prompt" ? refsBox2 : refsBox).append(...refEls.map((r) => r.el));
-    (mode === "prompt" ? promptPane : recreatePane).append(frameCol);   // the frame picker sits on the right of either tab
-    const ex = exact();
-    matchBox.style.display = "none";   // the old Closeness slider (img2img) is not used any more
-    if (document.activeElement !== cloRange) { const v = Number(W("closeness")?.value ?? 50); cloRange.value = String(v); showClo(v); }
-    frameCol.classList.toggle("withmatch", false);
-    aspBox.style.display = "";
-    frameLab.textContent = ex && (W("aspect").value || "photo") === "photo" ? "Frame · the photo's own" : "Frame";
-    sceneTitle.textContent = "Upload the photo to recreate";
-    sceneHint.textContent = "It's studied in extreme detail and rebuilt from scratch with your character: same pose, expression, outfit, place, light and camera. Nothing from the photo is pasted or swapped.";
-    sceneBadge.textContent = "Recreate";
-    const sv = W("scene_image").value;
+    const list = photos(), sv = list[0] || "";
     setImg(sceneImg, sv ? viewUrl(parseRef(sv)) : null);
-    scene.classList.toggle("has", !!sv);
-    scenePh.style.display = sv ? "none" : "";
-    sceneX.style.display = sv ? "" : "none";
-    const rs = refsOf();
-    refEls.forEach((r, i) => {
-      const x = rs[i] || { image: "", tag: "outfit", note: "" };
-      setImg(r.img, x.image ? viewUrl(parseRef(x.image)) : null);
-      r.ph.style.display = x.image ? "none" : "";
-      r.x.style.display = x.image ? "" : "none";
-      r.el.classList.toggle("empty", !x.image);
-      if (document.activeElement !== r.noteIn) r.noteIn.value = x.note || "";
-    });
-    if (document.activeElement !== notesIn) notesIn.value = W("notes").value || "";
-    if (document.activeElement !== promptIn) promptIn.value = W("prompt").value || "";
-    const asp = ASPECTS.includes(W("aspect").value) ? W("aspect").value : "photo";
-    aspBtns.forEach((b) => {
-      b.style.display = b.dataset.a === "photo" && mode === "prompt" ? "none" : "";
-      b.classList.toggle("on", b.dataset.a === asp || (mode === "prompt" && asp === "photo" && b.dataset.a === "4:5"));
-    });
+    if (list.length) { if (bgrid._key !== list.join("|")) { bgrid._key = list.join("|"); drawBatch(list); } bgrid.style.display = ""; }
+    else { bgrid._key = ""; bgrid.replaceChildren(); bgrid.style.display = "none"; }
+    scene.classList.toggle("has", list.length > 0);
+    scenePh.style.display = list.length ? "none" : "";
+    sceneX.style.display = list.length ? "" : "none";
+    badge.textContent = list.length === 1 ? "1 photo" : `${list.length} photos`;
+    badge.style.display = list.length ? "" : "none";
+    const auto = autoOn();
+    autoSw.set(auto);
+    if (document.activeElement !== trigIn) trigIn.value = n ? trigger() : "";
+    trigIn.placeholder = defaultTrigger(n);
+    if (W("dataset") && n) W("dataset").value = dsTag();   // a run from ComfyUI's own Run button gets captions too
     layoutFrame();
     gens.set(W("generations").value || 1);
     const g = Number(W("generations").value || 1);
     gensHint.textContent = g === 1 ? "One take" : `${g} different takes · keep the best`;
 
-    const why = missing();
-    runBtn.disabled = running;
-    runBtn.classList.toggle("busy", running);
-    runBtn.lastChild.textContent = running ? "Creating…" : W("generations").value > 1 ? `Create ${W("generations").value} images` : "Create";
-    status.textContent = running ? (ex ? "Studying the photo, then building it from scratch"
-      : "Rendering") : why || status.dataset.used || "";
-    status.classList.toggle("warn", !running && !!why);
+    const why = missing(), np = list.length;
+    const total = np * g;
+    runBtn.disabled = false;
+    runBtn.classList.toggle("busy", false);
+    runBtn.classList.toggle("stop", running);
+    runBtn.firstChild.replaceWith(icon(running ? "stop" : "play"));
+    runBtn.lastChild.textContent = running ? "Stop after this image" : total > 1 ? `Create ${total} images` : "Create";
+    const left = running ? `${inQueue} photo${inQueue === 1 ? "" : "s"} in the queue` : "";
+    status.textContent = noteText || (running ? `${nowRunning ? "Making an image" : "Waiting"} · ${left}` : why || status.dataset.used || "");
+    status.classList.toggle("warn", !!noteText || (!running && !!why));
   }
 
   const panelH = () => (node.properties.gx_folded ? H_SHUT : H_OPEN);
   node.addDOMWidget("ghostai_panel", "ghostai_panel", root, { serialize: false, getMinHeight: panelH, getMaxHeight: panelH });
   function fitNode() { requestAnimationFrame(() => node.setSize([Math.max(PANEL_W, node.size[0]), node.computeSize()[1]])); app.graph?.setDirtyCanvas(true, true); }
   node._gxFit = fitNode;
-  node._gxRefresh = () => { refreshList().then(adoptFromList); };
+  node._gxRefresh = () => { refreshList().then(adoptFromList); loadDataset(); };
   refreshList().then(adoptFromList);
   refresh();
+  loadDataset();
+  sync();   // a batch still in the queue after a page reload
   node.setSize([Math.max(PANEL_W, node.size[0]), node.computeSize()[1]]);
 }
 
@@ -706,10 +748,65 @@ app.registerExtension({
     const executed = nodeType.prototype.onExecuted;
     nodeType.prototype.onExecuted = function (msg) { const r = executed?.apply(this, arguments); this._gxContentDone?.(msg?.gx_content?.[0]); return r; };
     const configured = nodeType.prototype.onConfigure;
-    nodeType.prototype.onConfigure = function () {
+    nodeType.prototype.onConfigure = function (info) {
       const r = configured?.apply(this, arguments);
-      setTimeout(() => { this._gxRefresh?.(); this._gxFit?.(); }, 0);
+      // a workflow saved with Playground / From prompt (10 values, the 3rd a mode): its values put back by name
+      const v = info?.widgets_values;
+      if (Array.isArray(v) && v.length >= 9 && ["playground", "recreate", "prompt", "dataset"].includes(v[2]))
+        OLD_WIDGETS.forEach((n, i) => { const w = this.widgets?.find((x) => x.name === n); if (w && i < v.length && v[i] !== undefined) w.value = v[i]; });
+      const ds = this.widgets?.find((x) => x.name === "dataset");
+      if (ds && typeof ds.value === "string" && !ds.value.startsWith("{")) ds.value = "";
+      setTimeout(() => { upgradeModels(this); this._gxRefresh?.(); this._gxFit?.(); }, 0);
       return r;
     };
   },
 });
+
+// A workflow saved before 2026-12-14 feeds the node from one "H3 models" box (GhostAIH3Models -> "models"); the node now
+// takes ComfyUI's own loaders. Such a workflow is rebuilt on load: the loaders are added where the box was (with its
+// model names), the realism LoRA and a Seed node too, everything wired up, and the box removed.
+function upgradeModels(node) {
+  const g = node.graph, LG = window.LiteGraph;
+  if (!g || !LG) return;
+  const NEED = [["model", "MODEL"], ["clip", "CLIP"], ["vae", "VAE"], ["noise", "NOISE"]];
+  const slot = (n) => node.inputs?.findIndex((i) => i.name === n) ?? -1;
+  if (NEED.every(([n]) => slot(n) >= 0 && node.inputs[slot(n)].link != null)) return;
+  const old = g._nodes.find((n) => n.type === "GhostAIH3Models");
+  const ov = (k, d) => old?.widgets?.find((w) => w.name === k)?.value || d;
+  const at = old ? [old.pos[0], old.pos[1] - 10] : [node.pos[0] - 612, node.pos[1] + 990];
+  const mk = (type, title, vals, dy) => {
+    const n = LG.createNode(type);
+    n.title = title;
+    g.add(n);
+    n.pos = [at[0], at[1] + dy];
+    n.size = [560, n.size[1]];
+    vals.forEach((v, i) => { if (n.widgets?.[i]) n.widgets[i].value = v; });
+    return n;
+  };
+  const unet = mk("UNETLoader", "Load Diffusion Model · MiniMax H3 Image", [ov("diffusion_model", "minimax_h3_image_pruned_int8_convrot.safetensors"), "default"], 0);
+  const lora = mk("LoraLoaderModelOnly", "Load LoRA · realism", ["MMH3-RealismSlider-V1.safetensors", 1.2], 112);
+  const clip = mk("CLIPLoader", "Load CLIP · H3 text encoder", [ov("text_encoder", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"), "minimax", "default"], 224);
+  const vae = mk("VAELoader", "Load VAE · H3", [ov("vae", "minimax_h3_image_vae_fp16.safetensors")], 360);
+  const seed = mk("RandomNoise", "Seed (each photo gets its own)", [1, "randomize"], 448);
+  const oldIn = slot("models");
+  if (oldIn >= 0) node.removeInput(oldIn);
+  for (const [n, t] of NEED) if (slot(n) < 0) node.addInput(n, t);
+  unet.connect(0, lora, 0);
+  lora.connect(0, node, slot("model"));
+  clip.connect(0, node, slot("clip"));
+  vae.connect(0, node, slot("vae"));
+  seed.connect(0, node, slot("noise"));
+  if (old) g.remove(old);
+  g.setDirtyCanvas?.(true, true);
+  console.log("[GhostAI] Content Generator: updated to the visible model loaders");
+}
+
+// The workflow's model loaders (ComfyUI's own nodes, marked gx_tidy in the workflow): only the setting that matters
+// shows (the model file, the LoRA strength, the seed); the rest keeps its value, hidden.
+const TIDY = { UNETLoader: ["weight_dtype"], CLIPLoader: ["type", "device"] };
+function tidy(node) {
+  if (!node.properties?.gx_tidy) return;
+  for (const n of TIDY[node.comfyClass || node.type] || []) hideWidget(node.widgets?.find((w) => w.name === n));
+  requestAnimationFrame(() => node.setSize([node.size[0], node.computeSize()[1]]));
+}
+app.registerExtension({ name: "GhostAI.TidyLoaders", loadedGraphNode: tidy });
