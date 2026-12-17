@@ -13,7 +13,8 @@ const LABEL = {
   face_front: "Face front", body_front: "Body front",
   face_profile_left: "Profile left", face_3q_left: "Face 3/4 left", face_profile_right: "Profile right", face_3q_right: "Face 3/4 right",
   body_side_left: "Side left", body_3q_left: "3/4 left", body_3q_right: "3/4 right", body_side_right: "Side right", body_back: "Back",
-  head_back: "Back of head",
+  head_back: "Back of head", face_3q_back: "Face 3/4 back left", body_3q_back: "3/4 back left",
+  face_3q_back_right: "Face 3/4 back right", body_3q_back_right: "3/4 back right",
 };
 // expressions (built from the face front alone; must match EXPRESSIONS in ghostai_sheet.py)
 const EXPRS = [["expr_soft_smile", "Soft smile"], ["expr_big_smile", "Big smile"], ["expr_laugh", "Laughing"], ["expr_smirk", "Smirk"],
@@ -21,8 +22,9 @@ const EXPRS = [["expr_soft_smile", "Soft smile"], ["expr_big_smile", "Big smile"
 for (const [k, l] of EXPRS) LABEL[k] = l;
 const EXPR_KEYS = EXPRS.map(([k]) => k);
 const UPLOADS = ["face_front", "body_front"];
-const STEPS = ["face_profile_left", "face_profile_right", "face_3q_left", "face_3q_right", "head_back",
-  "body_back", "body_side_left", "body_3q_left", "body_3q_right", "body_side_right", ...EXPR_KEYS];
+const STEPS = ["face_profile_left", "face_profile_right", "face_3q_left", "face_3q_right", "head_back", "face_3q_back",
+  "face_3q_back_right", "body_back", "body_side_left", "body_3q_left", "body_3q_right", "body_side_right", "body_3q_back",
+  "body_3q_back_right", ...EXPR_KEYS];
 const REFS = {
   face_profile_left: ["face_front"], face_profile_right: ["face_front"],
   face_3q_left: ["face_front"], face_3q_right: ["face_front"],   // 3/4 faces: from the face front alone (2026-12-03)
@@ -31,20 +33,35 @@ const REFS = {
   // turned bodies are cut just below the chin (no head, the hair below the chin stays): from the body front alone (2026-12-06)
   body_back: ["body_front"], body_side_left: ["body_front"], body_3q_left: ["body_front"],
   body_3q_right: ["body_front"], body_side_right: ["body_front"],
+  // the 3/4 back views (2026-12-16), one to each side: from their back view + the side they turn toward; they need
+  // the back first ("face_3q_back" / "body_3q_back" are the left ones)
+  face_3q_back: ["head_back", "face_profile_left"], body_3q_back: ["body_back", "body_side_left"],
+  face_3q_back_right: ["head_back", "face_profile_right"], body_3q_back_right: ["body_back", "body_side_right"],
   ...Object.fromEntries(EXPR_KEYS.map((k) => [k, ["face_front"]])),
 };
+// what an angle goes blank for when it changes (default: all its references). "The back is separate": regenerating a
+// profile no longer blanks the back of the head, and the 3/4 back views only follow their back (TRACK in ghostai_sheet.py)
+const TRACK = { head_back: ["face_front", "body_front"], face_3q_back: ["head_back"], body_3q_back: ["body_back"],
+  face_3q_back_right: ["head_back"], body_3q_back_right: ["body_back"] };
+const tracked = (k) => TRACK[k] || REFS[k];
 // the kept opposite profile also goes to a profile: its front edge only, as a silhouette (see OPTIONAL in ghostai_sheet.py)
 const OPTIONAL = { face_profile_left: ["face_profile_right"], face_profile_right: ["face_profile_left"] };
 // the root tree (grid row / column): uploads on top, profiles outside, 3/4s inside, bodies under their face angle.
 // Every angle looks inward: the "right" angles (nose toward the right of the frame) sit on the left, the "left" angles
 // on the right, so the two profiles look at each other across the tree.
+// The backs sit in the middle column with a 3/4 back view on each side, joined to them sideways (2026-12-16).
 const TREE = {
-  face_profile_right: [2, 1], face_profile_left: [2, 5], face_3q_right: [3, 2], head_back: [3, 3], face_3q_left: [3, 4],
-  body_side_right: [4, 1], body_3q_right: [4, 2], body_back: [4, 3], body_3q_left: [4, 4], body_side_left: [4, 5],
+  face_profile_right: [2, 1], face_profile_left: [2, 7],
+  face_3q_right: [3, 2], face_3q_back_right: [3, 3], head_back: [3, 4], face_3q_back: [3, 5], face_3q_left: [3, 6],
+  body_side_right: [4, 1], body_3q_right: [4, 2], body_3q_back_right: [4, 3], body_back: [4, 4], body_3q_back: [4, 5],
+  body_3q_left: [4, 6], body_side_left: [4, 7],
 };
+const COLS = 7;
 const EDGES = [["ROOT", "face_profile_left"], ["ROOT", "face_profile_right"], ["face_profile_left", "head_back"], ["face_profile_right", "head_back"], ["head_back", "body_back"],
   ["ROOT", "face_3q_left"], ["ROOT", "face_3q_right"], ["face_profile_left", "body_side_left"],
-  ["face_3q_left", "body_3q_left"], ["face_3q_right", "body_3q_right"], ["face_profile_right", "body_side_right"]];
+  ["face_3q_left", "body_3q_left"], ["face_3q_right", "body_3q_right"], ["face_profile_right", "body_side_right"],
+  ["head_back", "face_3q_back"], ["body_back", "body_3q_back"], ["head_back", "face_3q_back_right"], ["body_back", "body_3q_back_right"]];
+const SIDEWAYS = (a, b) => TREE[a] && TREE[b] && TREE[a][0] === TREE[b][0];   // same row: joined side to side
 const WIDGET = { face_front: "face_image", body_front: "body_image" };
 // the profiles' link: the kept profile feeds the other one's outline (drawn only while it can, or does)
 const LINK = ["face_profile_right", "face_profile_left"];
@@ -70,6 +87,7 @@ const ICONS = {
   all: '<path d="M4.5 6.5v11l7-5.5z"/><path d="M12.5 6.5v11l7-5.5z"/>',
   stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="2.2"/>',
   hist: '<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3.5 4.5V9H8"/><path d="M12 8v4.5l3 2"/>',
+  cap: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M7 10h10M7 14h6"/>',
   // page tabs: a figure with an orbit (angles all around), a smiling face (expressions)
   angles: '<circle cx="12" cy="5.2" r="2.1"/><path d="M12 7.6v6.2M9 10.2h6M12 13.8l-2.2 4.6M12 13.8l2.2 4.6"/><path d="M4.2 13.4c-1.3.8-1.9 1.6-1.9 2.4 0 2.4 4.3 4.2 9.7 4.2s9.7-1.8 9.7-4.2c0-.8-.7-1.7-2-2.4"/><path d="M18.6 11.8l1.4 1.6-1.9.9"/>',
   smile: '<circle cx="12" cy="12" r="8.6"/><path d="M8.3 14.2c1 1.5 2.3 2.2 3.7 2.2s2.7-.7 3.7-2.2"/><path d="M9.2 9.6v.6M14.8 9.6v.6" stroke-width="2.4"/>',
@@ -127,7 +145,7 @@ const CSS = String.raw`
 .gxcs .egrid{flex:1; min-width:0; display:grid; grid-template-columns:repeat(4, var(--ew)); gap:18px; justify-content:center; align-content:start}
 .gxcs .egrid .tile{width:var(--ew)}
 /* the tree */
-.gxcs .tree{position:relative; flex:1; min-height:0; display:grid; grid-template-columns:repeat(5,1fr); grid-template-rows:auto auto auto auto;
+.gxcs .tree{position:relative; flex:1; min-height:0; display:grid; grid-template-columns:repeat(${COLS},1fr); grid-template-rows:auto auto auto auto;
   row-gap:${ROW_GAP}px; align-content:start; align-items:start; justify-items:center; padding-top:6px; --tw:120px}
 .gxcs .roots{position:absolute; inset:0; width:100%; height:100%; pointer-events:none; overflow:visible; z-index:0}
 .gxcs .roots path{fill:none; stroke:rgba(var(--gx-acc-rgb),.16); stroke-width:1.4; stroke-linecap:round; stroke-dasharray:4 5; transition:stroke .3s, opacity .3s}
@@ -242,6 +260,24 @@ const CSS = String.raw`
   color:var(--gx-ecto); background:rgba(var(--gx-bg-rgb),.75); border:1px solid var(--gx-line-2); display:none}
 .gxcs .stage.comparing .tag{display:block} .gxcs .stage .tag.l{left:10px} .gxcs .stage .tag.r{right:10px}
 .gxcs .stage .empty{position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; text-align:center; padding:0 40px}
+/* captions (View sheet -> Generate captions, 2026-12-16) */
+.gxcs .trigbox{display:flex; align-items:center; gap:10px; height:100%; padding:0 12px; border:1px solid var(--gx-line); border-radius:9px; background:rgba(var(--gx-w-rgb),.02)}
+.gxcs .trigbox span{font:600 9.5px/1 var(--gx-sans); letter-spacing:.12em; text-transform:uppercase; color:var(--gx-faint); white-space:nowrap}
+.gxcs .trigbox input{flex:1; min-width:0; height:30px; border:none; outline:none; background:transparent; color:var(--gx-ecto); font:600 13px/1 var(--gx-sans)}
+.gxcs .trigbox.need{border-color:var(--gx-ecto); box-shadow:0 0 14px rgba(var(--gx-acc2-rgb),.18)}
+.gxcs .caplist{position:absolute; inset:0; z-index:4; display:none; overflow-y:auto; padding:14px; background:var(--gx-deep);
+  grid-template-columns:repeat(auto-fill, minmax(330px, 1fr)); gap:12px; align-content:start}
+.gxcs .stage.caps .caplist{display:grid}
+.gxcs .capcard{display:flex; gap:12px; padding:10px; border:1px solid var(--gx-line); border-radius:10px; background:rgba(var(--gx-w-rgb),.015)}
+.gxcs .capcard .ci{position:relative; flex:none; width:96px; height:128px; border-radius:8px; overflow:hidden; background:var(--gx-bg)}
+.gxcs .capcard .ci img{position:absolute; inset:0; width:100%; height:100%; object-fit:cover; pointer-events:none}
+.gxcs .capcard .ct{flex:1; min-width:0; display:flex; flex-direction:column; gap:6px}
+.gxcs .capcard .ct b{font:600 9.5px/1 var(--gx-sans); letter-spacing:.12em; text-transform:uppercase; color:var(--gx-dim)}
+.gxcs .capcard textarea{flex:1; min-height:96px; resize:none; border:1px solid transparent; border-radius:7px; outline:none; padding:6px 7px;
+  background:transparent; color:var(--gx-text); font:400 11px/1.45 var(--gx-sans)}
+.gxcs .capcard textarea:focus{border-color:var(--gx-line-2); background:rgba(var(--gx-w-rgb),.02)}
+.gxcs .capcard.none textarea{color:var(--gx-faint); font-style:italic}
+.gxcs .caplist .capempty{grid-column:1/-1; padding:60px 20px; text-align:center; font:500 12px/1.6 var(--gx-sans); color:var(--gx-dim)}
 .gxcs .stage .empty b{font:300 24px/1.2 var(--gx-sans); color:var(--gx-ecto)}
 .gxcs .stage .empty span{font:500 12px/1.5 var(--gx-sans); color:var(--gx-dim); max-width:480px}
 .gxcs .stage.over{border-color:var(--gx-ecto); box-shadow:inset 0 0 40px rgba(var(--gx-glow-rgb),.18)}
@@ -414,6 +450,7 @@ function setup(node) {
   const onProgress = (e) => {
     const d = e.detail || {};
     if (!node.graph) return api.removeEventListener("progress", onProgress);
+    if (captioning && String(d.node) === String(node.id)) { captioning.done = d.value; captioning.total = d.max; return refresh(); }
     if (!rendering || String(d.node) !== String(node.id) || !(d.max > 1)) return;
     stepFrac = Math.min(1, d.value / d.max);
     tick();
@@ -431,7 +468,7 @@ function setup(node) {
   // a render whose references changed since (e.g. a new front image) counts as blank
   const stale = (k) => {
     const b = st.built_from?.[k];
-    return !!(b && REFS[k].some((r) => (r in b && String(b[r]) !== String(curId(r) ?? "")) || (!UPLOADS.includes(r) && stale(r))));
+    return !!(b && tracked(k).some((r) => (r in b && String(b[r]) !== String(curId(r) ?? "")) || (!UPLOADS.includes(r) && stale(r))));
   };
   const has = (k) => (UPLOADS.includes(k) ? !!W(WIDGET[k]).value : !!st.files[k] && !stale(k));
   const status = (k) => (UPLOADS.includes(k) ? (has(k) ? "upload" : "missing") : !has(k) ? "empty" : "kept");   // rendered = done
@@ -439,7 +476,7 @@ function setup(node) {
   const canRender = (k) => !UPLOADS.includes(k) && status(k) === "empty" && ready(k);
   // every angle built (directly or further down) from k
   const dependents = (k) => {
-    const out = new Set(), walk = (x) => STEPS.forEach((d) => { if (REFS[d].includes(x) && !out.has(d)) { out.add(d); walk(d); } });
+    const out = new Set(), walk = (x) => STEPS.forEach((d) => { if (tracked(d).includes(x) && !out.has(d)) { out.add(d); walk(d); } });
     walk(k);
     return STEPS.filter((d) => out.has(d));
   };
@@ -453,7 +490,7 @@ function setup(node) {
   const fullOf = (k) => (has(k) ? viewUrl(refOf(k), st.updated || version) : null);
   // stored versions of an angle (newest first); one "fits" when it was built from exactly the current references
   const versionsOf = (k) => st.versions?.[k] || [];
-  const fits = (k, v) => REFS[k].every((r) => {
+  const fits = (k, v) => tracked(k).every((r) => {
     const b = v.built_from || {};
     return (UPLOADS.includes(r) ? has(r) : !stale(r)) && (!(r in b) || String(b[r]) === String(curId(r) ?? ""));
   });
@@ -659,7 +696,7 @@ function setup(node) {
   new ResizeObserver(() => fitExpr()).observe(exprBox);
   function fitTiles() {
     const avail = tree.clientHeight - 3 * ROW_GAP - 14;
-    const byH = avail / (16 / 9 * 2 + 2), byW = tree.clientWidth / 5 - 18;
+    const byH = avail / (16 / 9 * 2 + 2), byW = tree.clientWidth / COLS - 18;
     tree.style.setProperty("--tw", `${Math.max(70, Math.floor(Math.min(byH, byW, 190)))}px`);
   }
   const offs = (el) => { let x = 0, y = 0; for (let e = el; e && e !== tree; e = e.offsetParent) { x += e.offsetLeft; y += e.offsetTop; } return { x, y, w: el.offsetWidth, h: el.offsetHeight }; };
@@ -697,6 +734,10 @@ function setup(node) {
         d = linkCurve(offs(tiles[from || l.a].t), offs(tiles[to].t));
         live = !!from;
         flowing = !!from && rendering === to;
+      } else if (SIDEWAYS(l.a, l.b)) {   // back -> 3/4 back: side to side, like the profiles' link
+        d = linkCurve(offs(tiles[l.a].t), offs(tiles[l.b].t));
+        live = status(l.a) === "kept";
+        flowing = rendering === l.b;
       } else {
         const B = offs(tiles[l.b].t), bx = B.x + B.w / 2, dir = Math.sign(bx - mid);
         const side = l.a === "ROOT" && l.b.includes("profile") ? dir : 0;
@@ -722,16 +763,24 @@ function setup(node) {
   const tagL = h("span", { class: "tag l" }, ""), tagR = h("span", { class: "tag r" }, "");
   const emptyB = h("b", {}, ""), emptyS = h("span", {}, "");
   const emptyBox = h("div", { class: "empty" }, emptyB, emptyS);
-  const stage = h("div", { class: "stage" }, sBefore, sAfter, handle, tagL, tagR, emptyBox);
+  const capList = h("div", { class: "caplist" });
+  capList.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
+  const stage = h("div", { class: "stage" }, sBefore, sAfter, handle, tagL, tagR, emptyBox, capList);
   const bigPicker = filePicker((f) => open && uploadInto(open, f));
   const bBack = btn("back", "Back to tree"), bRender = btn("redo", "Regenerate"), bUp = btn("up", "Upload image");
   const bCmp = h("button", { type: "button", class: "gx-btn cmpb" }, icon("compare"), h("span", { class: "lbl" }, "Compare"), icon("chev"));
   const cmpMenu = h("div", { class: "cmpmenu" });
   const bDl = h("button", { type: "button", class: "gx-btn", title: "Download this image" }, icon("down"), h("span", {}, "Download"));
   const bVer = h("button", { type: "button", class: "gx-btn cmpb" }, icon("hist"), h("span", { class: "lbl" }, "Versions"), icon("chev"));
+  // captions (View sheet): pick the trigger word, then Generate captions writes one for every image of the sheet
+  const trigIn = h("input", { spellcheck: "false", placeholder: "pick one, e.g. M1ra", title: "The word your LoRA is trained on: every caption starts with it" });
+  const trigBox = h("label", { class: "trigbox", title: "The word your LoRA is trained on: every caption starts with it" }, h("span", {}, "Trigger word"), trigIn);
+  const bCap = btn("cap", "Generate captions", "pri");
+  const bCaps = h("button", { type: "button", class: "gx-btn" }, icon("cap"), h("span", { class: "lbl" }, "Captions"));
+  let showCaps = false, captioning = null;   // captioning: { since, done, total } while the caption job runs
   const verMenu = h("div", { class: "cmpmenu vermenu" });
-  const acts = h("div", { class: "acts" }, bCmp, bVer, bDl, cmpMenu, verMenu);
-  const bar = h("div", { class: "bigbar" }, bBack, bRender, bUp);
+  const acts = h("div", { class: "acts" }, bCmp, bVer, bCaps, bDl, cmpMenu, verMenu);
+  const bar = h("div", { class: "bigbar" }, bBack, bRender, bUp, trigBox, bCap);
   bDl.addEventListener("click", () => {
     const src = open === "SHEET" ? (st.sheet ? viewUrl(st.sheet, version) : null) : open && fullOf(open);
     if (!src) return;
@@ -815,6 +864,67 @@ function setup(node) {
     if (has(k)) confirmClear(k, "Regenerate", "Regenerate anyway", () => generate(k)); else generate(k);
   });
   bUp.addEventListener("click", () => { if (open && !rendering) confirmClear(open, "Replace", "Upload anyway", () => bigPicker.click()); });
+  // ---------- captions (View sheet)
+  const cleanTrig = (t) => String(t || "").trim().replace(/[^\w-]/g, "").slice(0, 40);
+  const CAP_ORDER = ["body_front", ...STEPS.filter((k) => k.startsWith("body")), "face_front", ...STEPS.filter((k) => !k.startsWith("body"))];
+  const capKeys = () => CAP_ORDER.filter(has);
+  for (const ev of ["keydown", "keyup", "keypress"]) trigIn.addEventListener(ev, (e) => { e.stopPropagation(); if (ev === "keydown" && e.key === "Enter") trigIn.blur(); });
+  trigIn.addEventListener("input", () => { trigBox.classList.remove("need"); refresh(); });
+  bCaps.addEventListener("click", () => { showCaps = !showCaps; refresh(); });
+  bCap.addEventListener("click", generateCaptions);
+  async function generateCaptions() {
+    const t = cleanTrig(trigIn.value);
+    if (!t) { trigBox.classList.add("need"); trigIn.focus({ preventScroll: true }); return note("Pick your trigger word first"); }
+    if (rendering || captioning) return;
+    trigIn.value = t;
+    let p;
+    try { p = await app.graphToPrompt(); } catch (err) { return note(`Couldn't start: ${err.message || err}`); }
+    const id = String(node.id);
+    if (!p?.output?.[id]) return note("Couldn't start: the Character Sheet node isn't in the workflow's run");
+    const out = JSON.parse(JSON.stringify(p.output));
+    out[id].inputs.plan = JSON.stringify({ render: [], seeds: {}, kept: [...kept], hair_lock: lockOn(), captions: { trigger: t } });
+    captioning = { since: Date.now(), done: 0, total: capKeys().length };
+    showCaps = true;
+    refresh();
+    try { await api.queuePrompt(0, { output: out, workflow: p.workflow }); }
+    catch (err) { captioning = null; note(`Couldn't start: ${err.message || err}`); refresh(); }
+  }
+  const capFail = () => { if (!node.graph) return; if (captioning) { captioning = null; note("Captions stopped: see ComfyUI's console"); refresh(); } };
+  api.addEventListener("execution_error", capFail);
+  api.addEventListener("execution_interrupted", capFail);
+  // a caption job is queued straight to the server (like Generate all), so the node's onExecuted isn't called for
+  // it: catch its result here, and never leave the button busy once the queue is empty
+  const capDone = (e) => {
+    if (!node.graph) return api.removeEventListener("executed", capDone);
+    const res = e.detail?.output?.gx_sheet?.[0];
+    if (String(e.detail?.node) === String(node.id) && res?.captioned && captioning) node._gxSheetDone(res);
+  };
+  api.addEventListener("executed", capDone);
+  const capIdle = (e) => {
+    if (!node.graph) return api.removeEventListener("status", capIdle);
+    if (captioning && e.detail?.exec_info?.queue_remaining === 0 && Date.now() - captioning.since > 5000) {
+      captioning = null; refreshList().then(refresh);
+    }
+  };
+  api.addEventListener("status", capIdle);
+  function drawCaptions() {
+    const keys = capKeys(), caps = st.captions || {}, n = safeName(W("name").value);
+    const sig = `${n}|${keys.join(",")}|${keys.map((k) => caps[k] || "").join("\u0001")}|${st.updated || ""}`;
+    if (capList._sig === sig) return;
+    capList._sig = sig;
+    if (!keys.length) return capList.replaceChildren(h("div", { class: "capempty" }, "Upload the fronts and render some angles first."));
+    capList.replaceChildren(...keys.map((k) => {
+      const ta = h("textarea", { spellcheck: "false", placeholder: "No caption yet: pick the trigger word and press Generate captions" });
+      ta.value = caps[k] || "";
+      for (const ev of ["keydown", "keyup", "keypress"]) ta.addEventListener(ev, (e) => e.stopPropagation());
+      ta.addEventListener("change", async () => {
+        try { adopt(await post("/ghostai/character_caption", { name: n, key: k, text: ta.value })); }
+        catch (err) { note(`Caption not saved: ${err.message || err}`); }
+      });
+      const im = h("img", { src: imageOf(k, 240), alt: "" });
+      return h("div", { class: `capcard${caps[k] ? "" : " none"}` }, h("div", { class: "ci" }, im), h("div", { class: "ct" }, h("b", {}, LABEL[k]), ta));
+    }));
+  }
   let dragging = false;
   const slide = (e) => { const r = stage.getBoundingClientRect(); stage.style.setProperty("--x", `${Math.min(100, Math.max(0, ((e.clientX - r.left) / r.width) * 100)).toFixed(2)}%`); };
   stage.addEventListener("pointerdown", (e) => { if (!compare) return; e.stopPropagation(); dragging = true; stage.setPointerCapture(e.pointerId); slide(e); });
@@ -1089,6 +1199,13 @@ function setup(node) {
   };
   node._gxSheetDone = (res) => {
     if (!res) return;
+    if (res.captioned) {   // the caption job finished: show the captions
+      captioning = null; showCaps = true;
+      adopt(res);
+      note(`${res.captioned.length} captions written · saved next to the images (Download all includes them)`, false);
+      refreshList().then(refresh);
+      return;
+    }
     if (BATCH.has(safeName(res.name))) {   // a batch goes on: show the finished angle, follow the queue to the next one
       adopt(res);
       refreshList().then(refresh);
@@ -1176,8 +1293,20 @@ function setup(node) {
       stage.className = "stage";
       setImg(sBefore, null); setImg(sAfter, st.sheet ? thumbUrl(st.sheet, SHEET_W, version) : null); sAfter.style.clipPath = "none";
       [bRender, bUp, bCmp, bVer].forEach((b) => { b.style.display = "none"; }); closeCmp();
-      bar.style.gridTemplateColumns = "1fr";
-      acts.style.gridTemplateColumns = "190px"; bDl.disabled = !st.sheet;
+      [trigBox, bCap, bCaps].forEach((b) => { b.style.display = ""; });
+      bar.style.gridTemplateColumns = "1fr 1.4fr 1fr";
+      acts.style.gridTemplateColumns = "repeat(2, 190px)"; bDl.disabled = !st.sheet;
+      const tn = st.name || "";
+      if (trigIn._for !== tn && document.activeElement !== trigIn) { trigIn.value = st.caption_trigger || ""; trigIn._for = tn; }
+      const nCaps = Object.keys(st.captions || {}).length, trig = cleanTrig(trigIn.value);
+      bCaps.querySelector(".lbl").textContent = showCaps ? "Show sheet" : nCaps ? `Captions · ${nCaps}` : "Captions";
+      bCaps.classList.toggle("on", showCaps);
+      bCap.disabled = !!captioning || !!rendering || !capKeys().length || !trig;
+      bCap.title = !trig ? "Pick your trigger word first" : rendering ? "Wait for the current render to finish" : "Write a training caption for every image of the sheet (about 10-20 s each)";
+      bCap.lastChild.textContent = captioning ? `Writing captions · ${captioning.done} of ${captioning.total || "…"}` : nCaps ? "Generate captions again" : "Generate captions";
+      bCap.classList.toggle("busy", !!captioning);
+      stage.classList.toggle("caps", showCaps);
+      if (showCaps) drawCaptions();
     } else if (open) {
       const k = open, s = status(k), src = imageOf(k, BIG_W), busy = !!rendering;
       bTitle.textContent = LABEL[k];
@@ -1203,6 +1332,8 @@ function setup(node) {
         : ready(k) ? "Render it, or upload an image of your own for this angle."
         : `Render ${missing(k).join(" and ")} first, or upload an image of your own for this angle.`;
       [bRender, bUp].forEach((b) => { b.style.display = ""; });
+      [trigBox, bCap, bCaps].forEach((b) => { b.style.display = "none"; });
+      stage.classList.remove("caps");
       bar.style.gridTemplateColumns = "repeat(3,1fr)";
       acts.style.gridTemplateColumns = "repeat(3, 190px)"; bDl.disabled = !src;
       bRender.disabled = busy || !ready(k);

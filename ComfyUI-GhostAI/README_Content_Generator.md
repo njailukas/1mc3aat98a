@@ -8,7 +8,7 @@ Builds a **LoRA dataset** of **your character** (and works as a normal image wor
 3. On the right: **LoRA dataset** (on top) sets whether new images go into the dataset and the trigger word. Under the frame, pick how many **Images per photo** (1–4) and press **Create**. Each image appears in the **Gallery** the moment it's made, with its caption, and a round **✓** when it's in the LoRA dataset.
 
 ### Your character
-- The **Face front** matters most. The **Body front** and the turned angles help with bodies and turned heads; the **Back of head** with shots from behind.
+- The **Face front** matters most. The **Body front** and the turned angles help with bodies and turned heads; the **Back of head** and the **3/4 back** views with shots from behind (straight from behind, or turned away to one side).
 - No Character Sheet yet (or a fresh install)? Pick **New character** and upload the images you have: click or drop an image on each tile. **Hide** folds the section away once everything is in.
 - **Expressions** kept on the Character Sheet (or uploaded here on the Expressions tiles) are used whenever the shot calls for that expression (a smile, a laugh, a pout …), so your character makes it with their **own** face: their smile, their teeth, their eyes. A neutral face uses none.
 

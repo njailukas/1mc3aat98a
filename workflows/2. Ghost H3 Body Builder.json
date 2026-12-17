@@ -542,6 +542,16 @@
             "name": "filename_prefix"
           },
           "link": null
+        },
+        {
+          "localized_name": "remove_metadata",
+          "name": "remove_metadata",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "remove_metadata"
+          },
+          "link": null
         }
       ],
       "outputs": [],
@@ -550,6 +560,7 @@
       },
       "widgets_values": [
         "ghostai_body",
+        "",
         ""
       ],
       "color": "#0b0d12",
@@ -1233,6 +1244,16 @@
             "name": "edit_ref"
           },
           "link": null
+        },
+        {
+          "localized_name": "name",
+          "name": "name",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "name"
+          },
+          "link": null
         }
       ],
       "outputs": [
@@ -1263,6 +1284,7 @@
         "",
         "",
         "1",
+        "",
         "",
         ""
       ],
@@ -1514,6 +1536,14 @@
       "STRING"
     ],
     [
+      201,
+      51,
+      15,
+      41,
+      1,
+      "STRING"
+    ],
+    [
       126,
       42,
       3,
@@ -1640,14 +1670,6 @@
       14,
       12,
       "INT"
-    ],
-    [
-      201,
-      51,
-      15,
-      41,
-      1,
-      "STRING"
     ]
   ],
   "groups": [
@@ -1758,7 +1780,7 @@
         "state": {
           "lastGroupId": 26,
           "lastNodeId": 55,
-          "lastLinkId": 200,
+          "lastLinkId": 201,
           "lastRerouteId": 0
         },
         "revision": 0,
@@ -2127,7 +2149,7 @@
         "state": {
           "lastGroupId": 26,
           "lastNodeId": 55,
-          "lastLinkId": 200,
+          "lastLinkId": 201,
           "lastRerouteId": 0
         },
         "revision": 0,
@@ -3669,7 +3691,7 @@
         "state": {
           "lastGroupId": 26,
           "lastNodeId": 55,
-          "lastLinkId": 200,
+          "lastLinkId": 201,
           "lastRerouteId": 0
         },
         "revision": 0,
@@ -3947,7 +3969,7 @@
         "state": {
           "lastGroupId": 26,
           "lastNodeId": 55,
-          "lastLinkId": 200,
+          "lastLinkId": 201,
           "lastRerouteId": 0
         },
         "revision": 0,

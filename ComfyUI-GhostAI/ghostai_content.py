@@ -28,15 +28,22 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # pores, single hairs and lashes and a plain phone-photo look. It costs about 3x the time per take (~110 s vs ~37 s
 # on a 24 GB card).
 AREA = 4096 * 4096
-DIRS = ["front", "three-quarter left", "profile left", "three-quarter right", "profile right", "back"]
+DIRS = ["front", "three-quarter left", "profile left", "three-quarter right", "profile right", "back",
+        "three-quarter back left", "three-quarter back right"]
 FACE_FOR = {"front": ["face_front"], "three-quarter left": ["face_3q_left", "face_profile_left"],
             "profile left": ["face_profile_left", "face_3q_left"], "three-quarter right": ["face_3q_right", "face_profile_right"],
             "profile right": ["face_profile_right", "face_3q_right"],
-            "back": ["head_back", "face_profile_left", "face_profile_right"]}  # head_back: the hair from behind
+            "back": ["head_back", "face_profile_left", "face_profile_right"],  # head_back: the hair from behind
+            # seen from behind with the face turned away (2026-12-16): the Character Sheet's 3/4 back views, else the
+            # back of the head and the profile on that side
+            "three-quarter back left": ["face_3q_back", "head_back", "face_profile_left"],
+            "three-quarter back right": ["face_3q_back_right", "head_back", "face_profile_right"]}
 BODY_FOR = {"front": ["body_front"], "three-quarter left": ["body_3q_left", "body_side_left", "body_front"],
             "profile left": ["body_side_left", "body_3q_left", "body_front"],
             "three-quarter right": ["body_3q_right", "body_side_right", "body_front"],
-            "profile right": ["body_side_right", "body_3q_right", "body_front"], "back": ["body_back", "body_front"]}
+            "profile right": ["body_side_right", "body_3q_right", "body_front"], "back": ["body_back", "body_front"],
+            "three-quarter back left": ["body_3q_back", "body_back", "body_side_left", "body_front"],
+            "three-quarter back right": ["body_3q_back_right", "body_back", "body_side_right", "body_front"]}
 
 
 def _parse_json(text):
@@ -66,12 +73,16 @@ def match_expression(text):
     t = " " + re.sub(r"\s+", " ", str(text or "").lower()) + " "
     if not t.strip():
         return None
-    if "tongue" in t and not re.search(r"\bno tongue|tongue (is )?(not|hidden)", t):
+    if re.search(r"tongue (is |clearly |slightly |just )?(stick|poking|out\b)|(stick|poking)\w* (the |her |his |their )?"
+                 r"(tip of the )?tongue|tongue[- ]out", t) and not re.search(r"\bno (\w+ (or|and) )?tongue|tongue (is )?(not|hidden)", t):
         return "expr_tongue"
     if re.search(r"\blaugh", t):
         return "expr_laugh"
     if re.search(r"surpris|astonish|shocked|amazed|\bgasp|mouth (open )?in (a |an )?(small |round )*.?o\b", t):
         return "expr_surprised"
+    if re.search(r"sulk|sad\b|frown|scrunch|squint|grimac|disgust|lower lip (is )?(pushed|jutt|stick)|corners? (of the mouth )?"
+                 r"(turned |pulled )?down|\bwink", t):   # a face the kept pictures don't have: its words only
+        return None
     if re.match(r"\s*(the expression is |a |an |it is )?(neutral|relaxed|calm|serious|blank|resting)\b", t):
         return None
     if re.search(r"\bpout|kiss|pursed|puckered", t) and not re.search(r"slight(ly)? (pout|purs)|gently pursed", t):
@@ -96,6 +107,39 @@ _FACE_NOTE = re.compile(r"\b(expression|face|facial|smil\w*|laugh\w*|grin\w*|pou
                         r"wink\w*|eyes? (closed|shut)|duck ?face|kiss\w*|happy|sad|angry|moody|playful|cheeky|confident)\b", re.I)
 _NEGATED = re.compile(r"\b(no|not|without|don'?t|never|stop)\s+(\w+\s+)?(smil|laugh|grin|pout|smirk|kiss|duck|pursed|tongue|"
                       r"teeth|surpris)", re.I)
+
+
+# The 27B names the expression's type itself (DEEP_TASK "expression_type", 2026-12-16): a keyword search of its words
+# turned a sulky lower-lip pout and a squint against the sun into the kiss pout, and a shocked open mouth with the
+# tongue visible inside into tongue out. "other" (anything not exactly one of the kept faces) shows no kept picture:
+# the face is then made from the words alone.
+TYPE_KEY = {"soft smile": "expr_soft_smile", "big smile": "expr_big_smile", "laughing": "expr_laugh", "smirk": "expr_smirk",
+            "kiss pout": "expr_pout", "sultry": "expr_sultry", "surprised": "expr_surprised", "tongue out": "expr_tongue",
+            "neutral": None, "other": None}
+
+
+def read_expression(read):
+    """(kept expression key or None, the type the 27B named or "") for a photo read."""
+    typ = re.sub(r"[^a-z ]", "", str((read or {}).get("expression_type") or "").lower()).strip()
+    if typ in TYPE_KEY:
+        return TYPE_KEY[typ], typ
+    return match_expression((read or {}).get("expression")), ""
+
+
+# Said when no kept picture fits (or the face is more than a kept picture shows): the reference shots are calm faces,
+# and H3 drifted back to them or to a stock smile.
+EXPR_OWN = ("Their face makes exactly the facial expression described above, feature by feature and just as strong: the "
+            "same eyebrows, eyes, nose, cheeks, mouth corners, lips, teeth and tongue; never softened into a calm or "
+            "neutral face, never turned into a smile or a kiss pout unless described as one. The reference shots show "
+            "only who they are, not this expression.")
+
+
+# A sulky pout (lower lip pushed out, corners down) came out as a kiss: "pout" pulls H3 to puckered lips. Said when
+# the read describes one.
+_SULKY = re.compile(r"sulk|sad|unimpress|corners? of the mouth (are )?(turned |pulled )?(slightly )?down|lower lip (is )?pushed (out|up)", re.I)
+SULKY_LINE = ("It is a sulky pout, not a kiss: the lower lip pushed out and up against the upper lip, the lips flattened and "
+              "pressed together, the corners of the mouth pulled DOWN, the chin pushed up a little; the lips are not "
+              "puckered, rounded or pushed forward into a ring, and there is no kissing shape at all.")
 
 
 def note_expression(notes, read_expression=""):
@@ -497,9 +541,10 @@ def pick_angles(have, framing, head, body, headless=()):
                 return k
         return None
 
-    if head == "back":
-        out += [k for k in (first(BODY_FOR["back"]) if framing != "face" else None, "face_front",
-                            first(FACE_FOR["back"])) if k and k in have and k not in out]
+    if "back" in head:   # from behind, straight or turned away: the body's own back view when it is one too
+        bdir = body if "back" in body else head
+        out += [k for k in (first(BODY_FOR[bdir]) if framing != "face" else None, "face_front",
+                            first(FACE_FOR[head])) if k and k in have and k not in out]
         return ruler(out[:3])
     if "face_front" in have:
         out.append("face_front")
@@ -653,8 +698,8 @@ class GhostAIContent:
             used = ["face_front"] + [k for k in used if k != "face_front"]
         if BODY_FIRST and framing != "face":
             used = body_first(used, headless)
-        noted, asked, words = note_expression(notes, expression or "")
-        expr = asked if noted else match_expression(expression)
+        noted, asked, words = note_expression(notes, (expression or {}).get("expression") or "")
+        expr = asked if noted else read_expression(expression)[0]
         if expr and expr in angles:
             used.append(expr)
         else:
@@ -682,11 +727,11 @@ class GhostAIContent:
         framing = read.get("framing", "upper body")
         framing = framing if framing in ("face", "upper body", "full body") else "upper body"
         head, body = _norm_dir(read.get("head")), _norm_dir(read.get("body"))
-        if turn is not None:
+        if turn is not None and "back" not in head:   # a face found in a back view is only its edge: the read wins
             head = turn_to_dir(turn)
         # the character's own version of the photo's expression (a note like "laughing" wins over the photo: its
         # description then replaces the photo's, or the photo's closed smile would win over the note)
-        used, expr, noted, headless = self.pick_for(angles, framing, head, body, notes, read.get("expression"), face_first=True)
+        used, expr, noted, headless = self.pick_for(angles, framing, head, body, notes, read, face_first=True)
         if noted:
             read = dict(read, expression=noted)
         char_pics = [_load(angles[k]) for k in used]
@@ -703,6 +748,11 @@ class GhostAIContent:
                                  head=headwear_line(read.get("headwear"), notes))
         if expr:
             text += " " + expr_line(used.index(expr) + 1, expr)
+        elif (read.get("expression") or "").strip():
+            text += " " + EXPR_OWN
+            ex = read.get("expression") or ""
+            if _SULKY.search(ex) and re.search(r"pout|lower lip", ex, re.I):
+                text += " " + SULKY_LINE
         sl = scale_line([(i + 1, k) for i, k in enumerate(used)], framing, headless)
         if sl:
             text += " " + sl
@@ -723,7 +773,7 @@ class GhostAIContent:
         fw, fh = out_size(scene.shape[2], scene.shape[1], w, h)
         if (fw, fh) != (w, h):
             imgs = comfy.utils.common_upscale(imgs.movedim(-1, 1), fw, fh, "lanczos", "disabled").movedim(1, -1).clamp(0, 1)
-        info = {"size": [fw, fh], "used": used, "expression": expr, "mode": "rebuild", "framing": framing, "head": head,
+        info = {"size": [fw, fh], "used": used, "expression": expr, "expression_type": read.get("expression_type", ""), "mode": "rebuild", "framing": framing, "head": head,
                 "turn": turn, "figure": figure, "head_fit": head_fit, "read": read, "prompt": text}
         print(f"[GhostAI] content: {json.dumps({k: v for k, v in info.items() if k not in ('read', 'prompt')})}")
         return {"ui": {"gx_content": [info]}, "result": (imgs, text)}

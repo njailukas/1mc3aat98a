@@ -32,7 +32,8 @@ SHOTS = ("face", "upper body", "full body")
 SHOT_LABEL = {"face": "Close-up", "upper body": "Half body", "full body": "Full body"}
 # a balanced set for a character LoRA: mostly the face (identity), then half and full body (body shape, proportions)
 MIX = {"face": 0.40, "upper body": 0.35, "full body": 0.25}
-HEADS = ("front", "three-quarter left", "profile left", "three-quarter right", "profile right", "back")
+HEADS = ("front", "three-quarter left", "profile left", "three-quarter right", "profile right", "back",
+         "three-quarter back left", "three-quarter back right")
 ASPECTS = ("1:1", "4:5", "3:4", "2:3", "9:16", "16:9", "3:2")
 SHOT_ASPECT = {"face": "4:5", "upper body": "4:5", "full body": "2:3"}
 REJECTED = "rejected"
@@ -274,7 +275,7 @@ _WHO = re.compile(r"\b(birthmark|port-wine|tattoo\w*|freckle\w*|mole|eye colou?r
 def scrub_caption(text):
     """The caption without any sentence part about who the person is (a safety net for CAPTION_TASK)."""
     t = re.sub(r"\s+", " ", str(text or "")).strip().strip('"')
-    t = re.sub(r"^(the image shows|this (photo|image) (shows|is)|in this (photo|image),?)\s+", "", t, flags=re.I)
+    t = re.sub(r"^(the image shows|this (photo|image) (shows|is)|this is|in this (photo|image),?)\s+", "", t, flags=re.I)
     out = []
     for sent in re.split(r"(?<=[.!?])\s+", t):
         if not _WHO.search(sent):
@@ -298,8 +299,10 @@ def caption_image(pe_clip, image, trigger, read_json, seed=1):
         image = comfy.utils.common_upscale(image.movedim(-1, 1), max(32, round(w * k)), max(32, round(h * k)), "area",
                                            "disabled").movedim(1, -1)
     out = TextGenerateV2.execute(
+        # no system_prompt: replacing the model's own one made the 27B answer with nothing for most images (tested
+        # 2026-12-16: 4 of 4 empty with it, every one written without it); CAPTION_TASK already asks for the JSON
         clip=pe_clip, prompt=CAPTION_TASK, max_length=2048, thinking=False, use_default_template=True,
-        system_prompt="Answer with exactly one JSON object and nothing else.", images={"image1": image[:1]},
+        images={"image1": image[:1]},
         sampling_mode={"sampling_mode": "on", "temperature": 0.3, "top_k": 20, "top_p": 0.95, "min_p": 0.0,
                        "repetition_penalty": 1.0, "presence_penalty": 0.0, "seed": int(seed) % 2**31})
     raw = out[0] if isinstance(out, (tuple, list)) else getattr(out, "result", [""])[0]
@@ -661,6 +664,8 @@ SHEET_CAPTIONS = {
     "face_profile_left": "studio headshot in profile, facing left, neutral expression",
     "face_profile_right": "studio headshot in profile, facing right, neutral expression",
     "head_back": "studio shot of the back of the head",
+    "face_3q_back": "studio shot from behind and to the side, the head turned away toward the left",
+    "face_3q_back_right": "studio shot from behind and to the side, the head turned away toward the right",
     "body_front": "full-body studio shot facing the camera, standing straight, arms relaxed, wearing plain black underwear",   # the Body Builder's default outfit
 }
 EXPR_CAPTIONS = {"expr_soft_smile": "a soft closed-mouth smile", "expr_big_smile": "a big smile showing the teeth",
@@ -674,7 +679,21 @@ def sheet_images(name):
     d = os.path.join(folder_paths.get_output_directory(), "characters", safe_name(name))
     if not os.path.isdir(d):
         return []
-    kept = _read_json(os.path.join(d, "character.json"), {}).get("kept")
+    meta = _read_json(os.path.join(d, "character.json"), {})
+    kept = meta.get("kept")
+    # captions written on the Character Sheet (View sheet -> Generate captions, 2026-12-16) replace the stock ones;
+    # their trigger word is taken off here (build_zip puts the dataset's own in front)
+    sheet_trig = clean_trigger(meta.get("caption_trigger"))
+
+    def own(key):
+        try:
+            text = open(os.path.join(d, f"{key}.txt"), encoding="utf-8").read().strip()
+        except OSError:
+            return None
+        if sheet_trig and text.lower().startswith(sheet_trig.lower() + ","):
+            text = text[len(sheet_trig) + 1:].strip()
+        return text or None
+
     out = []
     for key, text in list(SHEET_CAPTIONS.items()) + [(k, f"studio close-up, {v}") for k, v in EXPR_CAPTIONS.items()]:
         p = os.path.join(d, f"{key}.png")
@@ -688,7 +707,7 @@ def sheet_images(name):
                     continue
         except OSError:
             continue
-        out.append((p, key, f"{text}, {BACKDROP}"))
+        out.append((p, key, own(key) or f"{text}, {BACKDROP}"))
     return out
 
 

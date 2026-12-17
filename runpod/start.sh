@@ -103,6 +103,7 @@ LEGACY='1. Ghost H3 Face Builder.json|0c5fbf04bca7ec1aa96759c8875bd2ba5ff3dc52fa
 3. Ghost H3 Character Sheet.json|4d5f6171f1453dbb9b13cc1817ec5f766ebfe08e755512f03087c8e10f6cf7fc
 3. Ghost H3 Character Sheet.json|da0cc93752392190da47f90af2b540926546254e721602126023aaeaf15293e9
 3. Ghost H3 Character Sheet.json|fe8f25d22be67bb3eaac28039f2cf5740cf0bc530c5a1603194e9964c56193be
+4. Ghost H3 Content Generator.json|68e6fa8aa3b406c604831ce427a1a303b7dcf08592393e4992f5f8735615dbc5
 4. Ghost H3 Content Generator.json|974e4e4b2d793111f08e92fb635086c7e8eeb71c160d6341dc81809eae962017
 4. Ghost H3 Content Generator.json|9e26ad266c92616556ee4b94ed72d32d8bf6a3107569c32b28c40f97e1a310cb
 4. Ghost H3 Content Generator.json|eb8b77dd9f023e49f977f8cd1d6c34d9468cbefdf9fc8de67982aa4f3977a245'

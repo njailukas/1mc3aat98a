@@ -13,20 +13,23 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { onlyPart } from "./ghostai_gallery.js";
-import { injectGhostTheme, h, ghostIcon, ghostPanel, sectionHead, segmented, toggle, hideWidget, ghostNodeChrome, dismissable } from "./ghost_ui.js";
+import { injectGhostTheme, h, ghostIcon, ghostPanel, sectionHead, segmented, toggle, hideWidget, ghostNodeChrome, dismissable, ghostButton } from "./ghost_ui.js";
 
 const LABEL = {
   face_front: "Face front", face_3q_left: "Face 3/4 left", face_profile_left: "Profile left", face_3q_right: "Face 3/4 right",
   face_profile_right: "Profile right", body_front: "Body front", body_3q_left: "3/4 left", body_side_left: "Side left",
   body_3q_right: "3/4 right", body_side_right: "Side right", body_back: "Back", head_back: "Back of head",
+  face_3q_back: "Face 3/4 back left", face_3q_back_right: "Face 3/4 back right",
+  body_3q_back: "3/4 back left", body_3q_back_right: "3/4 back right",
 };
 const UPLOADS = ["face_front", "body_front"];
 // the character's kept expressions (Character Sheet, Expressions page): the node shows H3 the one that fits the shot
 const EXPR_LABEL = { expr_soft_smile: "Soft smile", expr_big_smile: "Big smile", expr_laugh: "Laughing", expr_smirk: "Smirk",
   expr_pout: "Pout", expr_sultry: "Sultry", expr_surprised: "Surprised", expr_tongue: "Tongue out" };
-// the slots: two plain rows, each turning from the left side through the front to the right side (the back last)
-const ROWS = { face: ["face_profile_left", "face_3q_left", "face_front", "face_3q_right", "face_profile_right", "head_back"],
-  body: ["body_side_left", "body_3q_left", "body_front", "body_3q_right", "body_side_right", "body_back"] };
+// the slots: two plain rows, each turning from the left side through the front to the right side and on round the
+// back (the 3/4 back views, 2026-12-16)
+const ROWS = { face: ["face_profile_left", "face_3q_left", "face_front", "face_3q_right", "face_profile_right", "face_3q_back_right", "head_back", "face_3q_back"],
+  body: ["body_side_left", "body_3q_left", "body_front", "body_3q_right", "body_side_right", "body_3q_back_right", "body_back", "body_3q_back"] };
 const ALL = Object.keys(LABEL);
 const AREA = 4096 * 4096;   // ~16 MP, H3's native size; same rounding as the node
 const sizeFor = (w, h) => { const k = Math.sqrt(AREA / (w * h)); return [Math.max(32, Math.round(w * k / 32) * 32), Math.max(32, Math.round(h * k / 32) * 32)]; };
@@ -196,12 +199,27 @@ const CSS = String.raw`
 .gxct .runb.busy{position:relative; overflow:hidden}
 .gxct .runb.busy::after{content:""; position:absolute; inset:0; background:linear-gradient(100deg, transparent 30%, rgba(var(--gx-acc-rgb),.25) 50%, transparent 70%);
   background-size:250% 100%; animation:gxct-sh 1.2s linear infinite}
-.gxct .scene .bgrid{position:absolute; inset:50px 14px 14px; overflow-y:auto; display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:12px; align-content:start}
-.gxct .scene .bt{position:relative; aspect-ratio:4/5; border-radius:10px; overflow:hidden; background:var(--gx-panel); border:1px solid var(--gx-line)}
-.gxct .scene .bt img{object-fit:cover}
-.gxct .scene .bt .bx{position:absolute; right:6px; top:6px; z-index:2; width:28px; height:28px; border-radius:8px; display:none; align-items:center; justify-content:center;
-  background:rgba(var(--gx-bg-rgb),.85); color:var(--gx-text); cursor:pointer}
-.gxct .scene .bt .bx{display:flex} .gxct .scene .bt .bx:hover{color:#ff7b7b} .gxct .scene .bt .bx .ico{width:14px; height:14px}
+/* the photos (2026-12-16): pages of tiles like the Gallery (3 across, as many rows as fit, ‹ › and dots), every
+   photo whole on a dark tile; a tall photo used to spill over the rows below it */
+.gxct .scene .bgrid{position:absolute; inset:50px 14px 70px; display:grid; grid-template-columns:repeat(3, minmax(0,1fr));
+  grid-template-rows:repeat(var(--rows,3), minmax(0,1fr)); gap:14px 12px}
+.gxct .scene .bt{position:relative; min-width:0; min-height:0; border-radius:11px; overflow:hidden; background:var(--gx-bg); border:1px solid var(--gx-line);
+  cursor:default; transition:border-color .25s var(--gx-ease), box-shadow .3s var(--gx-ease)}
+.gxct .scene .bt:hover{border-color:var(--gx-line-3); box-shadow:0 0 16px rgba(var(--gx-acc2-rgb),.12)}
+.gxct .scene .bt img{position:absolute; inset:0; width:100%; height:100%; object-fit:contain; opacity:0; transition:opacity .4s var(--gx-ease)}
+.gxct .scene .bt img.in{opacity:1}
+.gxct .scene .bt .bx{position:absolute; right:7px; top:7px; z-index:2; width:28px; height:28px; border-radius:8px; display:flex; align-items:center; justify-content:center;
+  background:rgba(var(--gx-bg-rgb),.85); color:var(--gx-text); cursor:pointer; opacity:0; transition:opacity .2s}
+.gxct .scene .bt:hover .bx{opacity:1} .gxct .scene .bt .bx:hover{color:#ff7b7b} .gxct .scene .bt .bx .ico{width:14px; height:14px}
+.gxct .scene .bpager{position:absolute; left:14px; right:14px; bottom:12px; display:flex; align-items:center; justify-content:center; gap:14px; cursor:default}
+.gxct .scene .bpager .arr{width:44px; height:34px; padding:0; font:400 22px/1 var(--gx-sans); display:flex; align-items:center; justify-content:center}
+.gxct .scene .bpager .arr:not(:disabled):hover{color:var(--gx-bg); background:var(--gx-ecto); border-color:var(--gx-ecto); box-shadow:var(--gx-glow)}
+.gxct .scene .bpager .arr:disabled{opacity:.3; cursor:default}
+.gxct .scene .bpager .pg{min-width:150px; text-align:center; font:600 10.5px/1 var(--gx-sans); letter-spacing:.12em; text-transform:uppercase; color:var(--gx-dim)}
+.gxct .scene .bpager .pg b{color:var(--gx-text); font-weight:600}
+.gxct .scene .bpager .dots{display:flex; gap:5px; justify-content:center; margin-top:7px}
+.gxct .scene .bpager .dots i{width:5px; height:5px; border-radius:50%; background:var(--gx-line-2); cursor:pointer}
+.gxct .scene .bpager .dots i.on{background:var(--gx-ecto); box-shadow:var(--gx-glow-soft)}
 .gxct .scene .bt.add .ico{width:22px; height:22px}
 .gxct .fcol .ds{margin-bottom:12px}
 .gxct .scene .bt.add{display:flex; align-items:center; justify-content:center; border-style:dashed; color:var(--gx-ecto)}
@@ -363,21 +381,67 @@ function setup(node) {
   const scenePick = filePicker((fs) => uploadScenes(fs), true);
   const badge = h("span", { class: "badge" }, "Photo");
   const bgrid = h("div", { class: "bgrid" });
-  bgrid.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
+  // pages of photos, like the Gallery: ‹ › and a dot per page under the tiles
+  let bpage = 0, brows = 3;
+  const bprev = ghostButton("‹", (e) => { e.stopPropagation(); showBatchPage(bpage - 1); }, "arr");
+  const bnext = ghostButton("›", (e) => { e.stopPropagation(); showBatchPage(bpage + 1); }, "arr");
+  bprev.title = "Previous photos"; bnext.title = "More photos";
+  const bpg = h("div", { class: "pg" }), bdots = h("div", { class: "dots" });
+  const bpager = h("div", { class: "bpager" }, bprev, h("div", {}, bpg, bdots), bnext);
+  bpager.addEventListener("click", (e) => e.stopPropagation());
   // sceneImg is not shown (the photos are thumbnails): it only measures the first photo for the frame readout
-  const scene = h("div", { class: "scene" }, bgrid, scenePh, badge, sceneX, scenePick);
+  const scene = h("div", { class: "scene" }, bgrid, bpager, scenePh, badge, sceneX, scenePick);
   scene.addEventListener("click", () => scenePick.click());
   sceneX.addEventListener("click", (e) => { e.stopPropagation(); setPhotos([]); });
   droppable(scene, (fs) => uploadScenes(fs), true);
-  function drawBatch(list) {
-    bgrid.replaceChildren(...list.map((ref, i) => {
+  // as many rows of 3 as fit the box with tiles about 4:5 (portrait photos), at least 2
+  function fitBatchRows() {
+    const w = bgrid.clientWidth, hh = bgrid.clientHeight;
+    if (!w || !hh) return false;
+    const tile = (w - 2 * 12) / 3 * 1.25;
+    const rows = Math.max(2, Math.min(6, Math.round((hh + 14) / (tile + 14))));
+    if (rows === brows) return false;
+    brows = rows; bgrid.style.setProperty("--rows", rows);
+    return true;
+  }
+  const perBatchPage = () => brows * 3;
+  function showBatchPage(p) {
+    const list = photos(), items = list.length + 1;   // the + tile is the last item
+    const pages = Math.max(1, Math.ceil(items / perBatchPage()));
+    bpage = Math.min(pages - 1, Math.max(0, p));
+    const start = bpage * perBatchPage(), tiles = [];
+    for (let i = start; i < Math.min(items, start + perBatchPage()); i++) {
+      if (i === list.length) {
+        const add = h("div", { class: "bt add", title: "Add more photos" }, icon("plus"));
+        add.style.cursor = "pointer";   // a click falls through to the photo box: the file picker
+        tiles.push(add);
+        continue;
+      }
+      const ref = list[i];
       const x = h("span", { class: "bx", title: "Remove this photo" }, icon("x"));
       x.addEventListener("click", (e) => { e.stopPropagation(); setPhotos(photos().filter((_, j) => j !== i)); });
-      const t = h("div", { class: "bt", title: parseRef(ref).filename }, h("img", { src: thumbUrl(parseRef(ref), 200), alt: "", draggable: "false" }), x);
+      const im = h("img", { alt: "", draggable: "false", loading: "lazy" });
+      im.addEventListener("load", () => im.classList.add("in"));
+      im.src = thumbUrl(parseRef(ref), 400);
+      const t = h("div", { class: "bt", title: parseRef(ref).filename }, im, x);
       t.addEventListener("click", (e) => e.stopPropagation());
-      return t;
-    }), h("div", { class: "bt add", title: "Add more photos" }, icon("plus")));
+      tiles.push(t);
+    }
+    bgrid.replaceChildren(...tiles);
+    bpager.style.visibility = pages > 1 ? "" : "hidden";
+    bprev.disabled = bpage === 0; bnext.disabled = bpage >= pages - 1;
+    bpg.innerHTML = `Page <b>${bpage + 1}</b> of <b>${pages}</b>`;
+    bdots.replaceChildren(...(pages <= 14 ? Array.from({ length: pages }, (_, i) => {
+      const d = h("i", { class: i === bpage ? "on" : "", title: `Page ${i + 1}` });
+      d.addEventListener("click", (e) => { e.stopPropagation(); showBatchPage(i); });
+      return d;
+    }) : []));
   }
+  function drawBatch(list, keepPage = false) {
+    fitBatchRows();
+    showBatchPage(keepPage ? bpage : Math.floor(list.length / perBatchPage()));   // new photos: the page with the + tile
+  }
+  new ResizeObserver(() => { if (fitBatchRows() && photos().length) showBatchPage(bpage); }).observe(bgrid);
   if (W("notes")?.value) W("notes").value = "";   // notes are gone from the panel: an old workflow's note never applies unseen
   // the right column: the output frame (always the photo's own shape) and its exact size
   const frame = h("div", { class: "frame" });
@@ -698,8 +762,14 @@ function setup(node) {
 
     const list = photos(), sv = list[0] || "";
     setImg(sceneImg, sv ? viewUrl(parseRef(sv)) : null);
-    if (list.length) { if (bgrid._key !== list.join("|")) { bgrid._key = list.join("|"); drawBatch(list); } bgrid.style.display = ""; }
-    else { bgrid._key = ""; bgrid.replaceChildren(); bgrid.style.display = "none"; }
+    if (list.length) {
+      if (bgrid._key !== list.join("|")) {
+        const removed = bgrid._key && bgrid._key.split("|").length > list.length;   // a photo taken out: stay on this page
+        bgrid._key = list.join("|"); drawBatch(list, removed);
+      }
+      bgrid.style.display = ""; bpager.style.display = "";
+    }
+    else { bgrid._key = ""; bgrid.replaceChildren(); bgrid.style.display = "none"; bpager.style.display = "none"; }
     scene.classList.toggle("has", list.length > 0);
     scenePh.style.display = list.length ? "none" : "";
     sceneX.style.display = list.length ? "" : "none";

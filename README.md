@@ -6,7 +6,7 @@ Five ComfyUI workflows that take you from nothing to a consistent, original AI c
 |---|---|---|
 | 1 | **Ghost H3 Face Builder** | Builds an original face as a clean studio headshot from up to 6 reference photos (you pick what each photo gives: face, hairstyle, eye colour …), then lets you edit it in plain words. |
 | 2 | **Ghost H3 Body Builder** | Gives the character a full body: pick the body shape on an outline, or describe it. Edits keep everything you didn't mention. |
-| 3 | **Ghost H3 Character Sheet** | Turns the face and body into a full reference sheet: profiles, 3/4 views, back of the head, turned body angles and 8 expressions, all consistent. |
+| 3 | **Ghost H3 Character Sheet** | Turns the face and body into a full reference sheet: 14 angles (profiles, 3/4 views, the back and a 3/4 back view to each side) and 8 expressions, all consistent. It can also write a LoRA training caption for every image of the sheet. |
 | 4 | **Ghost H3 Content Generator** | The **LoRA dataset builder**. Upload one photo or a whole batch and every photo is rebuilt from scratch with your character (same pose, outfit, place and light). Every image gets a training caption, the gallery shows one character at a time, and one button downloads the dataset (images + captions) as a zip. |
 | 5 | **Ghost Realism Upscaler** | Makes a finished photo bigger and more real: skin texture, eyes, hands, hair and a natural camera feel. |
 

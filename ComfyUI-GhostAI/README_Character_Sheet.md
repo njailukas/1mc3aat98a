@@ -1,6 +1,6 @@
 ## Ghost H3 · Character Sheet
 
-Turns one character into a **reference sheet**: 10 angles (face and body from every side) and 8 expressions, all made from your two front photos. Render them one by one or press **Generate all**; regenerate any you don't like. Rendered with **MiniMax H3 Image**.
+Turns one character into a **reference sheet**: 14 angles (face and body from every side, a 3/4 back view to each side included) and 8 expressions, all made from your two front photos. Render them one by one or press **Generate all**; regenerate any you don't like. Rendered with **MiniMax H3 Image**.
 
 ### Quick start
 1. **Characters ▾** (top left) → **New character**, and type a name next to it (or let it name itself, see below).
@@ -14,7 +14,8 @@ The sheet is saved as soon as you upload the first front. *Ghost H3 Content Gene
 ### The Angles page
 The angles grow down from your two uploads like roots. A glowing tile is ready to render; a faded tile with a lock still needs something first (hover it to see what).
 - **Profiles** and **Face 3/4s** need only the face front.
-- **Back of head** needs both profiles rendered: it rebuilds the hairstyle from the two side views.
+- **Back of head** needs both profiles rendered: it rebuilds the hairstyle from the two side views. After that it's separate: regenerating a profile or a 3/4 doesn't blank it.
+- **Face 3/4 back left / right** and **3/4 back left / right** (either side of the backs) turn on from the back toward each side, so the sheet (and a LoRA) has every angle. Each needs its back first (Back of head / Back) and the side it turns toward (the profile or side view on that side); only a new back blanks them.
 - **Body angles** (3/4, side, back) need only the body front. They're cut just below the chin: no head is drawn, so the hair can't come out wrong there. Hair that hangs below the chin (over the shoulders, down the back) stays in the picture.
 
 Every angle faces inward: the *right* angles sit on the left of the tree and the *left* angles on the right, so the two profiles look at each other.
@@ -28,7 +29,7 @@ Every angle faces inward: the *right* angles sit on the left of the tree and the
 - **Angles page:** **Generate all faces** renders the blank face angles (profiles, 3/4s, back of head); **Generate all** renders every blank angle, faces first, then bodies. Each one is used as soon as it's done, so the next one can be built from it. Regenerate any you don't like afterwards.
 - **Expressions page:** **Generate all** renders every blank expression. Regenerate any you don't like.
 - Angles you've already rendered are left as they are. Before it starts, a window lists what will be rendered.
-- While it runs, the header shows how far it is (*3 of 10*), the next angles say *In the queue*, and **Stop after this one** lets the current angle finish and cancels the rest. You can switch tabs, workflows or even reload the page: the renders sit in ComfyUI's queue and carry on.
+- While it runs, the header shows how far it is (*3 of 14*), the next angles say *In the queue*, and **Stop after this one** lets the current angle finish and cancels the rest. You can switch tabs, workflows or even reload the page: the renders sit in ComfyUI's queue and carry on.
 
 ### Working with one angle
 Click an angle to open it big:
@@ -42,15 +43,19 @@ While an angle renders, light flows down the lines into it from the images it's 
 - **One side stays one side.** Each profile is built from its own half of the face front, mirrored, so a birthmark, scar, mole or parting stays on its side. Only the face is mirrored, never the hair, so a braid or hair worn over one shoulder stays where it is.
 - **Both profiles get the same nose and chin.** Once one profile is rendered, the other one also gets its outline (only the front edge of the face, as a flat shape), so the nose, lips and chin match.
 - **Direction check.** If a profile or 3/4 comes out facing the wrong way, it's rendered again with a new seed (up to 2 times).
+- **Every regenerate is a new take.** H3 follows the references so closely that a new seed alone barely changes a turned head, so each render of a 3/4 angle also gets its own turn (35–55°), head tilt and gaze.
 - **Hair and clothes stay put.** The hair is styled exactly as in the face front, side for side. Face angles keep the clothing (or none) of the face front, body angles the outfit of the body front.
 
 ### Characters
 - **Characters ▾** lists your saved characters: click one to load it, or the bin icon to delete one (it asks first). The name field next to it renames the character (type, then Enter).
 - **Auto-name:** when both front files carry the same name (*Mia Front.png* and *Mia Body Front.png*), a new sheet names itself *Mia*. A name you typed is never changed.
-- **View sheet** shows the assembled sheet (uploads, rendered angles and expressions); **Download all** saves every image of the character as a zip.
+- **View sheet** shows the assembled sheet (uploads, rendered angles and expressions); **Download all** saves every image of the character as a zip (with its captions).
+
+### Captions for a LoRA
+In **View sheet**, type your **Trigger word** (e.g. *M1ra*; it's filled in from the character's LoRA dataset when there is one) and press **Generate captions**: the 27B enhancer writes a training caption for every image of the sheet, the same way the Content Generator does for its dataset (the trigger word first, then the shot, pose, expression, clothes, place and light, never who the person is). About 10–20 seconds per image. **Captions** shows them next to each image; click one to edit it. They're saved as `<angle>.txt` next to the images, go into **Download all**, and the Content Generator's **Download dataset** uses them for the sheet's images.
 
 ### Where it's saved
-`ComfyUI/output/characters/<name>/`: one PNG per angle (`face_profile_left.png`, `body_back.png` …, expressions as `expr_soft_smile.png` …), `sheet.png`, `versions/` (every earlier image) and `character.json` (seeds, rendered angles, what each angle was built from). Every render also shows up in ComfyUI's **Assets** panel, and stays there after you regenerate the angle (it points at the copy in `versions/`). On RunPod it's kept for your next session only if you use a network volume; without one, use **Download all** before you terminate the pod. A deleted character is moved to `output/characters_deleted/`, so it can still be recovered.
+`ComfyUI/output/characters/<name>/`: one PNG per angle (`face_profile_left.png`, `body_back.png` …, expressions as `expr_soft_smile.png` …) with its caption (`.txt`) once captions are made, `sheet.png`, `versions/` (every earlier image) and `character.json` (seeds, rendered angles, what each angle was built from). Every render also shows up in ComfyUI's **Assets** panel, and stays there after you regenerate the angle (it points at the copy in `versions/`). On RunPod it's kept for your next session only if you use a network volume; without one, use **Download all** before you terminate the pod. A deleted character is moved to `output/characters_deleted/`, so it can still be recovered.
 
 ### Theme
 The **GhostAI Workflow** card (top left) shows the workflow's name (click to rename) and a **Theme** button: *Ghost*, *Dune*, *Amethyst*, *Ocean* or *Moss*. A theme recolours every panel, node and group, and is saved with the workflow.
@@ -65,6 +70,7 @@ The **GhostAI Workflow** card (top left) shows the workflow's name (click to ren
 | [minimax_h3_image_pruned_int8_convrot.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors) | `models/diffusion_models` | 21 GB |
 | [qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors) | `models/text_encoders` | 15.7 GB |
 | [minimax_h3_image_vae_fp16.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/vae/minimax_h3_image_vae_fp16.safetensors) | `models/vae` | 1.2 GB |
+| [qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/text_encoders/qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors) (only for captions) | `models/text_encoders` | 17.3 GB |
 
 ### License
 [MiniMax H3 Image Community License](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image/blob/main/LICENSE). Adults only; use only AI-generated characters.

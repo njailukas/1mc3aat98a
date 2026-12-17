@@ -47,7 +47,9 @@ SLOTS = [
     ("body_front", "Front", "body", True),
     ("body_3q_right", "3/4 right", "body", False),
     ("body_side_right", "Side right", "body", False),
+    ("body_3q_back_right", "3/4 back right", "body", False),
     ("body_back", "Back", "body", False),
+    ("body_3q_back", "3/4 back left", "body", False),
     ("body_side_left", "Side left", "body", False),
     ("body_3q_left", "3/4 left", "body", False),
     ("face_front", "Face front", "face", True),
@@ -56,6 +58,8 @@ SLOTS = [
     ("face_profile_left", "Profile left", "face", False),
     ("face_3q_left", "Face 3/4 left", "face", False),
     ("head_back", "Back of head", "face", False),
+    ("face_3q_back", "Face 3/4 back left", "face", False),
+    ("face_3q_back_right", "Face 3/4 back right", "face", False),
 ]
 # Expressions: the most common ones, each built from the face front alone, same framing and light,
 # so a character's own smile, laugh or pout stays the same across content and LoRA datasets. (key, label, how it looks)
@@ -83,8 +87,8 @@ EXPRESSIONS = [
 SLOTS += [(k, label, "expr", False) for k, label, _ in EXPRESSIONS]
 EXPR_WORDS = {k: words for k, _, words in EXPRESSIONS}
 GENERATED = [s[0] for s in SLOTS if not s[3]]
-FACE_COLUMN = {"face_front": 0, "face_3q_right": 1, "face_profile_right": 2, "head_back": 3, "face_profile_left": 4,
-               "face_3q_left": 5}
+FACE_COLUMN = {"face_front": 0, "face_3q_right": 1, "face_profile_right": 2, "face_3q_back_right": 3, "head_back": 4,
+               "face_3q_back": 5, "face_profile_left": 6, "face_3q_left": 7}
 
 # what each angle needs (<Picture 1>, <Picture 2>, ...). No fixed order: the profiles and the back can go first.
 # Face angles need only the face; body angles need the face, the full body and (where there is one) their face angle.
@@ -107,7 +111,24 @@ REFS = {
     "head_back": ["face_front", "face_profile_left", "face_profile_right", "body_front"],
     **{k: ["body_front"] for k in HEAD_REFS},
     **{k: ["face_front"] for k, *_ in EXPRESSIONS},
+    # the 3/4 back views (2026-12-16, so a LoRA dataset has every angle), one to each side: turned on from the back
+    # toward the left or the right side, so each is built from its back view plus the side view it turns toward (the
+    # hair and the outline of the face from <Picture 2>). They need the back first. ("face_3q_back" / "body_3q_back" are
+    # the left ones: their keys stay as they were first made.)
+    "face_3q_back": ["head_back", "face_profile_left"],
+    "body_3q_back": ["body_back", "body_side_left"],
+    "face_3q_back_right": ["head_back", "face_profile_right"],
+    "body_3q_back_right": ["body_back", "body_side_right"],
 }
+# What an angle goes blank for when it changes (default: all its references). "The back is separate": regenerating a
+# profile or a 3/4 no longer blanks the back of the head (the profiles are only its inspiration), and the 3/4 back
+# views go blank only when their back view changes (2026-12-16).
+TRACK = {"head_back": ["face_front", "body_front"], "face_3q_back": ["head_back"], "body_3q_back": ["body_back"],
+         "face_3q_back_right": ["head_back"], "body_3q_back_right": ["body_back"]}
+
+
+def tracked(k):
+    return TRACK.get(k) or list(set(REFS[k]) | set(HEAD_REFS.get(k, [])))
 # The other profile as a helper (the two profiles came out with different noses and chins). Once one
 # profile is kept, the other profile also gets <Picture 2>: the kept profile's FRONT EDGE ONLY (forehead, nose, lips,
 # chin) as a flat dark silhouette, flipped to face the same way. History: as a photo it leaked a big mark onto the clear
@@ -117,8 +138,10 @@ REFS = {
 # with it, braid and mark right in 6/6. Not tracked for staleness.
 OPTIONAL = {"face_profile_left": ["face_profile_right"], "face_profile_right": ["face_profile_left"]}
 # every angle's required references come earlier in this list (or are uploads)
-STEPS = ["face_profile_left", "face_profile_right", "face_3q_left", "face_3q_right", "head_back",
-         "body_back", "body_side_left", "body_3q_left", "body_3q_right", "body_side_right"] + [k for k, *_ in EXPRESSIONS]
+STEPS = ["face_profile_left", "face_profile_right", "face_3q_left", "face_3q_right", "head_back", "face_3q_back",
+         "face_3q_back_right", "body_back", "body_side_left", "body_3q_left", "body_3q_right", "body_side_right",
+         "body_3q_back", "body_3q_back_right"] \
+    + [k for k, *_ in EXPRESSIONS]
 
 # angles are described relative to the frame (left/right side), never "her left", so they can't be mirrored
 ANGLES = {
@@ -255,9 +278,11 @@ NECK_HAIR = (" Hair that hangs below the chin in <Picture 1> is in the frame her
              "view it falls down the back). If no hair hangs below the chin in <Picture 1>, none shows here.")
 
 
-def neck_prompt(key, pr, hair=True):
+def neck_prompt(key, pr, hair=True, v=None):
+    v = v or {}
     sides = NECK_SIDES.format(near=VIEW_SIDE[key][0], far=VIEW_SIDE[key][1]) if key in VIEW_SIDE else SIDES
-    return NECK_PROMPT.format(angle=NECK_ANGLES[key].format(**pr), sides=sides, hair=NECK_HAIR if hair else "", **pr)
+    return NECK_PROMPT.format(angle=vary(NECK_ANGLES[key].format(**pr), v), sides=v.get("tilt", "") + sides,
+                              hair=NECK_HAIR if hair else "", **pr)
 
 
 # The back of the head, 3:4: with the turned bodies cut below the chin, nothing else shows the hair
@@ -285,6 +310,94 @@ HEAD_BACK_PROMPT = (
 
 def head_back_prompt(pr):
     return HEAD_BACK_PROMPT.format(**pr)
+
+
+# The 3/4 back views (2026-12-16): between the back and the left side, the way a head and body turn on from the back
+# toward the side that the left profile shows. The face is turned away: at most the edge of the cheek, the jaw and the
+# lashes show. Framed like their back view: the head like the back of the head (3:4, the whole length of the hair), the
+# body like the back of the body (neck-down by default).
+HEAD_3Q_BACK = {"face_3q_back": "left", "face_3q_back_right": "right"}    # key -> the side of the frame it turns toward
+BODY_3Q_BACK = {"body_3q_back": "left", "body_3q_back_right": "right"}
+FACE_3Q_BACK_PROMPT = (
+    "A photograph of the same {n} as in <Picture 1>, seen from behind and to one side, a three-quarter back view: {p} "
+    "head and shoulders are turned {turn} away from the camera, so we see mostly the back of {p} head and hair, and "
+    "{p} face is turned away toward the {side} side of the frame: only the edge of the cheek, the line of the jaw and "
+    "perhaps the tips of the eyelashes show at the side, the eyes and the face are not visible.{tilt} Framed exactly "
+    "like <Picture 1>: from just above the top of the head down to where the hair ends, so the whole length of the "
+    "hair is in the frame. <Picture 1> shows this exact hairstyle from directly behind and <Picture 2> shows it from "
+    "the side that is now turned partly toward the camera: it is the same hairstyle, worn exactly the same way, every "
+    "part of the hair in the same place, at the same height on the head and hanging down just as far; the same colour, "
+    "thickness and texture. The same clothing, or lack of clothing, at the shoulders and back as in <Picture 1>, the "
+    "same skin tone, the same plain light-grey backdrop, the same light, colours and photo look as in <Picture 1>. "
+    "Photorealistic, sharp focus on the hair."
+)
+BODY_3Q_BACK_PROMPT = (
+    "Show the person from <Picture 1> again in a new photograph from a different angle. <Picture 1> shows {p} body from "
+    "directly behind and <Picture 2> from the side. Framed exactly like <Picture 1>: the same crop at the top, the body "
+    "down to the feet at the same size, the same camera height and distance. The new view is a three-quarter back view, "
+    "between those two: {p} whole body turned {turn} away from the camera, so we see mostly {p} back, the backs of {p} "
+    "legs and the {side} side of {p} body, with {p} chest, hips and toes pointing away toward the {side} edge of the "
+    "image.{tilt} Everything stays exactly as in <Picture 1> and <Picture 2>: the same body shape and proportions, the "
+    "same skin tone, exactly the same outfit seen from this angle with nothing added, removed or changed, the same "
+    "footwear or bare feet, the same plain light-grey backdrop and floor, the same light, colours and photo look. "
+    "Whatever is on one side of the body only (tattoos, marks, a strap, a pocket) stays on exactly that side.{hair} A "
+    "relaxed, neutral standing pose with the arms hanging naturally. Photorealistic, the same natural skin texture as in "
+    "<Picture 1>, sharp focus."
+)
+BODY_3Q_BACK_HAIR = (" Hair that hangs below the chin in <Picture 1> is in the frame here too: exactly as long, as thick "
+                     "and the same colour, falling down the back. If no hair shows in <Picture 1>, none shows here.")
+
+
+# Regenerate gave the same picture (2026-12-16: three 3/4 renders of one character with three seeds were nearly identical). H3
+# follows its references so closely that the seed barely moves a turned head; the wording does. Every render of a 3/4
+# angle (face, body, back) picks its turn, head tilt and gaze from its own seed, so each regenerate is a new take while
+# the angle stays a 3/4 view. The same seed always gives the same wording (a version can be rendered again).
+TURNS_3Q = ["about 35 degrees", "about 45 degrees", "about 55 degrees"]
+TURNS_BACK = ["about 120 degrees", "about 135 degrees", "about 150 degrees"]
+TILTS = ["", " The head is held level.", " The chin is raised a little.", " The chin is lowered a little.",
+         " The head is tilted slightly toward one shoulder."]
+GAZES = ["eyes looking the same way as the nose", "eyes glancing back toward the camera",
+         "eyes looking slightly down, past the camera", "eyes looking into the distance, the same way as the nose"]
+BODY_TILTS = ["", " The weight rests a little more on one leg.", " The shoulders are relaxed and slightly dropped."]
+# tested 2026-12-16: new seeds, new wording and another sampler all still gave nearly the same face 3/4. The render
+# size changes the starting noise's layout, which moves the picture far more: each face 3/4 take renders at one of
+# these (square, then resized to FACE_SIZE like before)
+SIZES_3Q = [1280, 1440, 1600]
+
+
+def variation(key, seed):
+    """{turn, tilt, gaze} for a 3/4 angle, picked from its seed ({} for every other angle)."""
+    if "3q" not in key:
+        return {}
+    rng = random.Random(f"{key}:{seed}")
+    body = key.startswith("body")
+    back = "3q_back" in key
+    v = {"turn": rng.choice(TURNS_BACK if back else TURNS_3Q)}
+    v["tilt"] = rng.choice(BODY_TILTS if body else TILTS)
+    if not body and not back:
+        v["gaze"] = rng.choice(GAZES)
+        v["size"] = rng.choice(SIZES_3Q)
+    return v
+
+
+def vary(text, v):
+    """An angle's wording with its variation: the turn ("about 45 degrees") and the gaze swapped in (the tilt is a
+    sentence of its own, added by the prompt builders)."""
+    if not v:
+        return text
+    text = text.replace("about 45 degrees", v["turn"])
+    if v.get("gaze"):
+        text = text.replace("eyes looking the same way as the nose", v["gaze"])
+    return text
+
+
+def face_3q_back_prompt(pr, v, side="left"):
+    return FACE_3Q_BACK_PROMPT.format(turn=v.get("turn", "about 135 degrees"), tilt=v.get("tilt", ""), side=side, **pr)
+
+
+def body_3q_back_prompt(pr, v, hair=True, side="left"):
+    return BODY_3Q_BACK_PROMPT.format(turn=v.get("turn", "about 135 degrees"), tilt=v.get("tilt", ""), side=side,
+                                      hair=BODY_3Q_BACK_HAIR if hair else "", **pr)
 
 
 def chin_y(pil):
@@ -354,6 +467,15 @@ def hair_below_chin(pil):
     return min(jaw, below)
 
 
+def neck_down_png(path):
+    """True when a saved angle is a neck-down render (tagged with NECK_TAG)."""
+    try:
+        with Image.open(path) as im:
+            return im.info.get(NECK_TAG) == "neck_down"
+    except OSError:
+        return False
+
+
 def neck_down(t):
     """The full-body front cut just below the chin (a little of the neck stays, the chin does not)."""
     pil = _to_pil(t)
@@ -417,14 +539,15 @@ EXPR_HOLD = (" The hairstyle stays exactly as it is in <Picture 1>, unchanged: w
              "not change at all.")
 
 
-def angle_prompt(key, pr, n_refs=None):
+def angle_prompt(key, pr, n_refs=None, v=None):
     if key in EXPR_WORDS:
         return EXPR_PROMPT.format(expr=EXPR_WORDS[key], hair=HAIR, hold=EXPR_HOLD, **pr)
-    angle = ANGLES[key].format(**pr)
+    v = v or {}
+    angle = vary(ANGLES[key].format(**pr), v)
     if key.startswith("body"):
         extra = BODY_EXTRA.format(**pr) if len(HEAD_REFS[key]) > 2 else ""
-        return BODY_PROMPT.format(angle=angle, extra=extra, sides=sides_for(key), hair=HAIR, **pr)
-    extra = FACE_EXTRA[key]
+        return BODY_PROMPT.format(angle=angle, extra=v.get("tilt", "") + extra, sides=sides_for(key), hair=HAIR, **pr)
+    extra = v.get("tilt", "") + FACE_EXTRA[key]
     if key in OPTIONAL and (n_refs or 0) > len(REFS[key]):  # the other profile came along as <Picture 2>
         extra += SHAPE_FROM_OTHER
     return FACE_PROMPT.format(angle=angle, extra=extra, sides=sides_for(key), hair=HAIR, **pr)
@@ -615,7 +738,7 @@ def stale_keys(meta, folder):
         if not b or not os.path.exists(os.path.join(folder, f"{k}.png")):
             continue
         # only what it was built from (a neck-down body angle is built from the body front alone)
-        known = set(REFS[k]) | set(HEAD_REFS.get(k, []))
+        known = set(tracked(k))
         if any(r in stale or str(b[r]) != str(ids.get(r, "")) for r in b if r in known):
             stale.add(k)
     return stale
@@ -679,6 +802,9 @@ def stash_current(meta, folder, key):
         if os.path.exists(os.path.join(vdir, fn)):
             fn = _version_file(key, f"{vid}-{int(time.time() * 1000)}")
         os.replace(p, os.path.join(vdir, fn))  # a move inside the character folder: nothing is lost
+    cap = os.path.join(folder, f"{key}.txt")
+    if os.path.exists(cap):  # its caption goes with it (the new image gets a new one)
+        os.replace(cap, os.path.join(vdir, fn[:-4] + ".txt"))
     entry = {"id": vid, "seed": seed if seed is not None else vid, "file": fn, "made": made,
              "built_from": meta.get("built_from", {}).get(key, {}), "kept": key in meta.get("kept", [])}
     lst = [e for e in meta.setdefault("versions", {}).get(key, []) if e.get("file") != fn]
@@ -709,7 +835,7 @@ def _fits(meta, folder, key, entry, stale):
     ids = dict(meta.get("uploads", {}))
     ids.update({k: str(v) for k, v in meta.get("seeds", {}).items()})
     b = entry.get("built_from", {}) or {}
-    return all(r not in stale and (r not in b or str(b[r]) == str(ids.get(r, ""))) for r in REFS.get(key, []))
+    return all(r not in stale and (r not in b or str(b[r]) == str(ids.get(r, ""))) for r in tracked(key))
 
 
 def heal(meta, folder):
@@ -832,6 +958,94 @@ def assemble_sheet(folder, name, include=None):
     return sheet
 
 
+# ---- captions for the sheet (2026-12-16): View sheet -> Generate captions writes a LoRA training caption for every
+# image of the sheet (the two fronts, every rendered angle and expression) the same way the Content Generator does for
+# its dataset images: the 27B enhancer describes the finished image (shot, pose, expression, clothes, place, light) and
+# never who the person is, with the trigger word first. Saved as <key>.txt next to each image in the character folder,
+# so Download all is a ready training set.
+PE_MODEL = "qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors"
+
+
+def caption_keys(meta, folder):
+    """The sheet's images in sheet order: the uploads and every angle / expression that is rendered and not stale."""
+    done = set(rendered_keys(meta, folder))
+    return [k for k, *_ in SLOTS if (k in ("face_front", "body_front") or k in done)
+            and os.path.exists(os.path.join(folder, f"{k}.png"))]
+
+
+def read_captions(folder):
+    out = {}
+    for k, *_ in SLOTS:
+        p = os.path.join(folder, f"{k}.txt")
+        if os.path.isfile(p) and os.path.isfile(os.path.join(folder, f"{k}.png")):
+            try:
+                out[k] = open(p, encoding="utf-8").read().strip()
+            except OSError:
+                pass
+    return out
+
+
+def caption_trigger(meta, name):
+    """The trigger word to suggest: the one last used for this sheet's captions, else the character's LoRA dataset
+    trigger (set in the Content Generator), else none: the user picks one before captions can be made."""
+    t = (meta.get("caption_trigger") or "").strip()
+    if t:
+        return t
+    try:
+        from . import ghostai_dataset as D
+        p = os.path.join(D.ds_dir(name, make=False), D.META)
+        return D.clean_trigger(D._read_json(p, {}).get("trigger"))
+    except Exception:
+        return ""
+
+
+def write_captions(name, folder, meta, trigger):
+    from . import ghostai_dataset as D
+    from .ghostai_content import _enhancer, _parse_json
+    trigger = D.clean_trigger(trigger)
+    if not trigger:
+        raise ValueError("GhostAI Character Sheet: pick a trigger word first.")
+    keys = caption_keys(meta, folder)
+    if not keys:
+        raise ValueError("GhostAI Character Sheet: nothing to caption yet.")
+    pe = _enhancer(PE_MODEL)
+    pbar = comfy.utils.ProgressBar(len(keys))
+    done = []
+    for i, k in enumerate(keys):
+        comfy.model_management.throw_exception_if_processing_interrupted()
+        img = _from_pil(Image.open(os.path.join(folder, f"{k}.png")))
+        cap = ""
+        for seed in (i + 1, i + 1001):   # the 27B now and then answers with nothing: once more with another seed
+            try:
+                cap = D.caption_image(pe, img, trigger, _parse_json, seed=seed)
+            except Exception as e:
+                print(f"[GhostAI] sheet caption {k}: {e}")
+            if cap:
+                break
+        if not cap:   # never a bare caption
+            stock = D.SHEET_CAPTIONS.get(k) or (f"studio close-up, {D.EXPR_CAPTIONS[k]}" if k in D.EXPR_CAPTIONS else
+                                                  f"studio photo, {LABELS[k].lower()} view")
+            cap = f"{trigger}, {stock}, {D.BACKDROP}"
+        with open(os.path.join(folder, f"{k}.txt"), "w", encoding="utf-8") as f:
+            f.write(cap)
+        done.append(k)
+        print(f"[GhostAI] sheet caption {LABELS[k]}: {cap[:120]}")
+        pbar.update_absolute(i + 1, len(keys))
+    meta["caption_trigger"] = trigger
+    json.dump(meta, open(os.path.join(folder, "character.json"), "w"), indent=2)
+    return done
+
+
+def save_caption(name, key, text):
+    """A caption edited in the panel."""
+    d = char_dir(name)
+    if key not in LABELS or not os.path.isfile(os.path.join(d, f"{key}.png")):
+        raise ValueError("no such image")
+    with open(os.path.join(d, f"{key}.txt"), "w", encoding="utf-8") as f:
+        f.write(re.sub(r"\s+", " ", str(text or "")).strip())
+    return character_state(name)
+
+
 class GhostAICharacterSheet:
     @classmethod
     def INPUT_TYPES(cls):
@@ -863,6 +1077,9 @@ class GhostAICharacterSheet:
             plan = {}
         meta_p = os.path.join(folder, "character.json")
         meta = json.load(open(meta_p)) if os.path.exists(meta_p) else {}
+        if isinstance(plan.get("captions"), dict):   # View sheet -> Generate captions: no render, captions only
+            done = write_captions(name, folder, meta, plan["captions"].get("trigger"))
+            return {"ui": {"gx_sheet": [dict(character_state(name), rendered=[], captioned=done)]}}
         seeds = dict(meta.get("seeds", {}))
         built = dict(meta.get("built_from", {}))
 
@@ -891,7 +1108,8 @@ class GhostAICharacterSheet:
 
         bw, bh = _canvas_like(body, BODY_AREA)
         neck = bool(meta.get("neck_down", NECK_DOWN))
-        if neck and any(k in HEADLESS for k in todo):
+        hb = False
+        if neck and any(k in HEADLESS or k in BODY_3Q_BACK for k in todo):
             loaded["body_neck"] = neck_down(body)
             nw, nh = _canvas_like(loaded["body_neck"], BODY_AREA)
             # the hair sentence only when hair really hangs below the chin: H3 paints hair that is named (with it,
@@ -911,6 +1129,46 @@ class GhostAICharacterSheet:
             seed = int(plan.get("seeds", {}).get(key, random.randint(0, 2**50)))
             w, hgt = (bw, bh) if key.startswith("body") else (FACE_SIZE_3Q,) * 2 if "3q" in key else (FACE_SIZE, FACE_SIZE)
             headless = neck and key in HEADLESS
+            v = variation(key, seed)
+            if v.get("size"):
+                w = hgt = v["size"]
+            if v:
+                print(f"[GhostAI] {LABELS[key]}: {v.get('turn')}{v.get('tilt') or ''} {v.get('gaze') or ''}".rstrip())
+            if key in HEAD_3Q_BACK or key in BODY_3Q_BACK:   # from its back view + the side it turns toward
+                used = REFS[key]
+                refs = [ref(k) for k in used]
+                if key in HEAD_3Q_BACK:
+                    img = _render(model, clip, vae, refs, face_3q_back_prompt(pr, v, HEAD_3Q_BACK[key]), *HEAD_BACK_SIZE,
+                                  seed)
+                else:
+                    img = _render(model, clip, vae, refs, body_3q_back_prompt(pr, v, bool(hb) and neck, BODY_3Q_BACK[key]),
+                                  *_canvas_like(refs[0], BODY_AREA), seed)
+                stash_current(meta, folder, key)
+                p_out = os.path.join(folder, f"{key}.png")
+                back_png = os.path.join(folder, "body_back.png")
+                if key in BODY_3Q_BACK and neck_down_png(back_png):   # framed like its back: tagged the same way
+                    from PIL.PngImagePlugin import PngInfo
+                    info = PngInfo()
+                    info.add_text(NECK_TAG, "neck_down")
+                    _to_pil(img).save(p_out, pnginfo=info)
+                else:
+                    _to_pil(img).save(p_out)
+                ts = time.time()
+                lf = link_render(folder, key, seed)
+                sub = os.path.relpath(folder, folder_paths.get_output_directory()).replace(os.sep, "/")
+                for tw in (480, 1400):
+                    try:
+                        thumb_path(f"{key}.png", tw, sub)
+                    except Exception as e:
+                        print(f"[GhostAI] thumbnail: {e}")
+                assets.append({"filename": lf, "subfolder": f"{sub}/{VERSIONS}", "type": "output"} if lf
+                              else {"filename": f"{key}.png", "subfolder": sub, "type": "output"})
+                built[key] = {r: ids.get(r, "") for r in used}
+                loaded[key] = img
+                seeds[key] = seed
+                ids[key] = str(seed)
+                pbar.update_absolute(i + 1, len(todo))
+                continue
             if key == HEAD_BACK:
                 used = REFS[HEAD_BACK]   # face front, profile left, profile right, body front (picture order)
                 refs = [ref(k) for k in used]
@@ -938,7 +1196,7 @@ class GhostAICharacterSheet:
                     used.append(o)
                     refs.append(torch.flip(shape, dims=[2]))
                     print(f"[GhostAI] {LABELS[key]}: the outline of {LABELS[o]} added as a silhouette")
-            prompt = neck_prompt(key, pr, hb) if headless else angle_prompt(key, pr, len(used))
+            prompt = neck_prompt(key, pr, hb, v) if headless else angle_prompt(key, pr, len(used), v)
             img = _render(model, clip, vae, refs, prompt, w, hgt, seed)
             for _ in range(RETRIES if key in FACING and not headless else 0):  # turned the wrong way: new seed
                 got = facing(_to_pil(img))
@@ -1065,6 +1323,8 @@ def character_state(name):
                              for e in reversed(v) if os.path.exists(os.path.join(d, VERSIONS, e["file"]))]
                          for k, v in meta.get("versions", {}).items()},
             "sources": meta.get("sources", {}), "hair_lock": meta.get("hair_lock", {}),
+            "captions": {k: t for k, t in read_captions(d).items() if k in files} if os.path.isdir(d) else {},
+            "caption_trigger": caption_trigger(meta, name),
             "sheet": {"filename": "sheet.png", "subfolder": sub, "type": "output", "v": _fv(os.path.join(d, "sheet.png"))}
                      if os.path.exists(os.path.join(d, "sheet.png")) else None,
             "updated": meta.get("updated", "")}
@@ -1267,6 +1527,7 @@ try:
         return handler
 
     PromptServer.instance.routes.post("/ghostai/character_front")(_route(save_front, "name", "key", "ref"))
+    PromptServer.instance.routes.post("/ghostai/character_caption")(_route(save_caption, "name", "key", "text"))
     PromptServer.instance.routes.post("/ghostai/character_rename")(_route(rename_character, "old", "new"))
     PromptServer.instance.routes.post("/ghostai/character_delete")(_route(delete_character, "name"))
     PromptServer.instance.routes.post("/ghostai/character_version_delete")(_route(delete_version, "name", "key", "id"))
@@ -1289,7 +1550,7 @@ try:
         buf = _io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
             for f in sorted(os.listdir(d)):
-                if f.endswith((".png", ".json")):
+                if f.endswith((".png", ".json", ".txt")):
                     z.write(os.path.join(d, f), f"{name}/{f}")
         return web.Response(body=buf.getvalue(), content_type="application/zip",
                             headers={"Content-Disposition": f'attachment; filename="{name}.zip"'})

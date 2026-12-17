@@ -4,7 +4,7 @@ Five ComfyUI workflows to build an original, consistent AI character, put it int
 
 1. **Face Builder**: an original studio headshot from up to 6 reference photos, editable in plain words.
 2. **Body Builder**: a full body from a shape picker or your own words.
-3. **Character Sheet**: profiles, 3/4 views, back of the head, turned body angles and 8 expressions.
+3. **Character Sheet**: 14 angles (profiles, 3/4 views, the back and 3/4 back views) and 8 expressions, with training captions.
 4. **Content Generator**: the LoRA dataset builder. Rebuilds any photo (or a batch) with your character in it, writes a caption for every image and downloads the dataset as a zip.
 5. **Realism Upscaler**: makes a finished photo bigger and more real (skin, eyes, hands, hair).
 
