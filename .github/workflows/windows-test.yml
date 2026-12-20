@@ -1,0 +1,90 @@
+name: Windows smoke test (GhostAI packs)
+
+on:
+  push:
+    branches: [windows-test]
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download ComfyUI Windows portable (latest, NVIDIA build)
+        run: |
+          curl.exe -sSL -o portable.7z https://github.com/Comfy-Org/ComfyUI/releases/latest/download/ComfyUI_windows_portable_nvidia.7z
+          7z x portable.7z -o"$env:RUNNER_TEMP" -y | Out-Null
+          Get-ChildItem "$env:RUNNER_TEMP"
+
+      - name: Install the packs and their requirements
+        run: |
+          $root = Get-ChildItem "$env:RUNNER_TEMP" -Directory -Filter "ComfyUI_windows_portable*" | Select-Object -First 1
+          "ROOT=$($root.FullName)" | Out-File -Append $env:GITHUB_ENV
+          $py = Join-Path $root.FullName "python_embeded\python.exe"
+          & $py --version
+          & $py -c "import torch, sys; print('torch', torch.__version__, 'python', sys.version)"
+          foreach ($p in Get-ChildItem wintest\packs -Directory) {
+            Copy-Item $p.FullName (Join-Path $root.FullName "ComfyUI\custom_nodes\$($p.Name)") -Recurse
+            & $py -m pip install -q -r (Join-Path $p.FullName "requirements.txt")
+          }
+          & $py -m pip list 2>$null | Select-String "mediapipe|ultralytics|opencv|scikit-image|numpy|torch"
+          $bbox = Join-Path $root.FullName "ComfyUI\models\ultralytics\bbox"
+          New-Item -ItemType Directory -Force $bbox | Out-Null
+          curl.exe -sSL -o (Join-Path $bbox "face_yolov8m.pt") https://huggingface.co/Bingsu/adetailer/resolve/main/face_yolov8m.pt
+
+      - name: Start ComfyUI (CPU) and check the packs load
+        run: |
+          $py = Join-Path $env:ROOT "python_embeded\python.exe"
+          $main = Join-Path $env:ROOT "ComfyUI\main.py"
+          $p = Start-Process $py -ArgumentList "-s `"$main`" --cpu --listen 127.0.0.1 --port 8188" -WorkingDirectory (Join-Path $env:ROOT "ComfyUI") -RedirectStandardOutput comfy.log -RedirectStandardError comfy.err -PassThru
+          $up = $false
+          for ($i = 0; $i -lt 90; $i++) {
+            Start-Sleep 5
+            try { Invoke-WebRequest http://127.0.0.1:8188/object_info -UseBasicParsing -OutFile object_info.json; $up = $true; break } catch {}
+            if ($p.HasExited) { break }
+          }
+          Get-Content comfy.log, comfy.err
+          if (-not $up) { throw "ComfyUI did not start" }
+          $info = Get-Content object_info.json -Raw | ConvertFrom-Json
+          $gx = $info.PSObject.Properties.Name | Where-Object { $_ -like "*Ghost*" }
+          "GhostAI nodes registered: $($gx.Count)"; $gx
+          Stop-Process -Id $p.Id -Force
+          if ((Get-Content comfy.log, comfy.err -Raw) -match "IMPORT FAILED.*GhostAI") { throw "a GhostAI pack failed to import" }
+
+      - name: Run the smoke steps (one process each)
+        run: |
+          $py = Join-Path $env:ROOT "python_embeded\python.exe"
+          $comfy = Join-Path $env:ROOT "ComfyUI"
+          $cn = Join-Path $comfy "custom_nodes"
+          $steps = @(
+            @("ComfyUI-GhostAI", "import_all"), @("ComfyUI-GhostAI", "content_faces"), @("ComfyUI-GhostAI", "content_pose"),
+            @("ComfyUI-GhostAI", "face_builder_eyes"), @("ComfyUI-GhostAI", "hairlock"), @("ComfyUI-GhostAI", "sheet_files"),
+            @("ComfyUI-GhostAI-Free-Swap", "import_all"), @("ComfyUI-GhostAI-Free-Swap", "free_swap_faces"),
+            @("ComfyUI-GhostAI-Free-Swap", "free_swap_pose"), @("ComfyUI-GhostAI-Free-Swap", "free_swap_files"),
+            @("ComfyUI-GhostAI-Free", "import_all"), @("ComfyUI-GhostAI-Free", "free_prompt_faces")
+          )
+          $failed = @()
+          foreach ($s in $steps) {
+            "=== $($s[0]) :: $($s[1])"
+            & $py -s wintest\smoke.py $comfy (Join-Path $cn $s[0]) $s[1] 2>&1 | ForEach-Object { "$_" }
+            $code = $LASTEXITCODE
+            "--- exit code $code"
+            if ($code -ne 0) { $failed += "$($s[0]) :: $($s[1]) (exit $code)" }
+          }
+          "`n===== SUMMARY ====="
+          if ($failed.Count) { $failed; exit 1 } else { "all steps passed" }
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs
+          path: |
+            comfy.log
+            comfy.err
+            object_info.json

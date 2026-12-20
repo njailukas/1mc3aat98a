@@ -1,0 +1,338 @@
+{
+  "_about": "Built-in presets for the Content Generator's Dataset tab. shot: face (close-up) / upper body (half body) / full body. head: the head direction (front, three-quarter left/right, profile left/right, back). prompt: the scene, never who the person is (no face, hair, eye colour, skin or body words), so the LoRA learns those from the character and its trigger word. group: a loose place/light family, so 'Pick for me' spreads the set over different places.",
+  "presets": [
+    {
+      "id": "cu_cafe_window",
+      "title": "Café window",
+      "shot": "face",
+      "head": "front",
+      "aspect": "4:5",
+      "group": "cafe",
+      "prompt": "a close-up portrait at a café table by the window, looking straight into the camera with a soft, closed-mouth smile, a cream chunky knit sweater, soft overcast daylight from the window on one side, a blurred street outside, candid phone photo"
+    },
+    {
+      "id": "cu_car_selfie",
+      "title": "Car selfie",
+      "shot": "face",
+      "head": "three-quarter right",
+      "aspect": "4:5",
+      "group": "car",
+      "prompt": "a close-up selfie in the driver's seat of a parked car, head turned slightly, a relaxed neutral expression, a black hoodie, seatbelt across the chest, flat daylight through the windscreen, the car interior behind, front phone camera"
+    },
+    {
+      "id": "cu_golden_hour",
+      "title": "Golden hour field",
+      "shot": "face",
+      "head": "three-quarter left",
+      "aspect": "4:5",
+      "group": "outdoor_warm",
+      "prompt": "a close-up portrait in a grassy field at sunset, the head turned three-quarters, a gentle smile showing the teeth, a buttoned white linen shirt, warm low sun from behind lighting the edges, soft lens flare, shot on a phone"
+    },
+    {
+      "id": "cu_bathroom_mirror",
+      "title": "Bathroom mirror",
+      "shot": "face",
+      "head": "front",
+      "aspect": "4:5",
+      "group": "home",
+      "prompt": "a close-up of the face and shoulders in a bathroom, looking straight ahead with a calm, neutral expression, a plain white t-shirt, bright cool overhead light, white tiles behind, slightly steamy, candid phone photo"
+    },
+    {
+      "id": "cu_laugh_street",
+      "title": "Laughing on the street",
+      "shot": "face",
+      "head": "three-quarter right",
+      "aspect": "4:5",
+      "group": "city",
+      "prompt": "a close-up candid shot on a busy city street, laughing naturally with the eyes half closed, a denim jacket over a grey top, overcast daylight, shop fronts blurred behind, a friend's phone photo"
+    },
+    {
+      "id": "cu_profile_window",
+      "title": "Profile by the window",
+      "shot": "face",
+      "head": "profile left",
+      "aspect": "4:5",
+      "group": "home",
+      "prompt": "a close-up side profile looking out of a window, a calm, thoughtful expression, a soft grey sweater, gentle daylight falling across the face, a plain wall behind, natural photo"
+    },
+    {
+      "id": "cu_night_flash",
+      "title": "Night flash",
+      "shot": "face",
+      "head": "front",
+      "aspect": "4:5",
+      "group": "night",
+      "prompt": "a close-up at night outside a bar, looking into the camera with a playful smile, a black leather jacket over a white t-shirt, direct on-camera flash with hard shadows behind, a dark street and neon signs, point-and-shoot flash photo"
+    },
+    {
+      "id": "cu_gym",
+      "title": "Gym break",
+      "shot": "face",
+      "head": "three-quarter left",
+      "aspect": "4:5",
+      "group": "gym",
+      "prompt": "a close-up selfie in a gym between sets, a slightly tired, satisfied expression, a light sheen of sweat, a black training t-shirt, bright fluorescent gym light, weight racks blurred behind, front phone camera"
+    },
+    {
+      "id": "cu_beach_wind",
+      "title": "Windy beach",
+      "shot": "face",
+      "head": "front",
+      "aspect": "4:5",
+      "group": "beach",
+      "prompt": "a close-up on a windy beach, squinting slightly in the sun with a big smile, a buttoned light blue linen shirt, bright midday sun, the sea and sky behind, candid phone photo"
+    },
+    {
+      "id": "cu_studio_soft",
+      "title": "Soft studio portrait",
+      "shot": "face",
+      "head": "three-quarter right",
+      "aspect": "4:5",
+      "group": "studio",
+      "prompt": "a close-up portrait in a photo studio, the head turned slightly, a calm, confident expression, a black turtleneck, a large soft window light from one side, a warm beige paper backdrop, shot on a full-frame camera with an 85mm lens, real skin texture"
+    },
+    {
+      "id": "cu_bed_morning",
+      "title": "Morning in bed",
+      "shot": "face",
+      "head": "front",
+      "aspect": "4:5",
+      "group": "home",
+      "prompt": "a close-up lying on the side on white bed sheets in the morning, looking at the camera with a sleepy, soft smile, an oversized grey t-shirt, soft daylight from a window, candid phone photo"
+    },
+    {
+      "id": "cu_rain_umbrella",
+      "title": "Rain and umbrella",
+      "shot": "face",
+      "head": "three-quarter left",
+      "aspect": "4:5",
+      "group": "city",
+      "prompt": "a close-up under a clear umbrella in the rain, raindrops on the umbrella, a neutral, slightly serious expression, a zipped-up dark green raincoat, grey overcast light, a wet street behind, phone photo"
+    },
+    {
+      "id": "cu_kitchen_coffee",
+      "title": "Kitchen coffee",
+      "shot": "face",
+      "head": "front",
+      "aspect": "1:1",
+      "group": "home",
+      "prompt": "a close-up in a home kitchen holding a coffee mug near the chin, a relaxed, friendly smile, a beige cardigan over a white t-shirt, warm morning light from a window, kitchen shelves behind, candid phone photo"
+    },
+    {
+      "id": "cu_concert",
+      "title": "Concert crowd",
+      "shot": "face",
+      "head": "three-quarter right",
+      "aspect": "4:5",
+      "group": "night",
+      "prompt": "a close-up selfie in a concert crowd, a big excited smile, a black band t-shirt, coloured stage lights in pink and blue from behind, the dark crowd and stage blurred, a grainy phone photo"
+    },
+    {
+      "id": "cu_back_head",
+      "title": "Looking over the shoulder",
+      "shot": "face",
+      "head": "profile right",
+      "aspect": "4:5",
+      "group": "outdoor_warm",
+      "prompt": "a close-up from slightly behind, glancing back over the shoulder at the camera with a small smile, a white summer shirt, warm late-afternoon sun, a blurred park behind, candid phone photo"
+    },
+    {
+      "id": "ub_cafe_laptop",
+      "title": "Working at a café",
+      "shot": "upper body",
+      "head": "three-quarter left",
+      "aspect": "4:5",
+      "group": "cafe",
+      "prompt": "a half-body shot sitting at a café table with a laptop, looking up from the screen with a soft smile, a navy sweater over a white collar, warm indoor light, coffee cups on the table, other guests blurred behind, candid phone photo"
+    },
+    {
+      "id": "ub_market",
+      "title": "Farmers market",
+      "shot": "upper body",
+      "head": "front",
+      "aspect": "4:5",
+      "group": "outdoor_day",
+      "prompt": "a half-body shot at an outdoor farmers market holding a paper bag of vegetables, smiling at the camera, a striped long-sleeve top, soft daylight under a canopy, fruit stands behind, candid phone photo"
+    },
+    {
+      "id": "ub_mirror_selfie",
+      "title": "Mirror selfie",
+      "shot": "upper body",
+      "head": "front",
+      "aspect": "3:4",
+      "group": "home",
+      "prompt": "a mirror selfie from the waist up in a bedroom, holding the phone in front of the chest, a neutral expression, a black fitted t-shirt and jeans, warm lamp light, an unmade bed in the background, phone photo with the phone visible"
+    },
+    {
+      "id": "ub_office",
+      "title": "Office desk",
+      "shot": "upper body",
+      "head": "front",
+      "aspect": "4:5",
+      "group": "office",
+      "prompt": "a half-body shot sitting at an office desk, leaning back in the chair with a confident smile, a light blue button-up shirt, cool overhead office light and daylight from big windows, monitors and plants behind, natural photo"
+    },
+    {
+      "id": "ub_park_bench",
+      "title": "Park bench",
+      "shot": "upper body",
+      "head": "three-quarter right",
+      "aspect": "4:5",
+      "group": "outdoor_day",
+      "prompt": "a half-body shot sitting on a wooden park bench, arms resting on the knees, looking off to the side with a calm expression, a brown suede jacket over a black crew-neck top, dappled shade under trees, autumn leaves on the ground, candid phone photo"
+    },
+    {
+      "id": "ub_restaurant",
+      "title": "Dinner date",
+      "shot": "upper body",
+      "head": "front",
+      "aspect": "4:5",
+      "group": "night",
+      "prompt": "a half-body shot at a restaurant table at night, holding a glass of red wine, laughing, a black shirt, warm candlelight and dim restaurant lamps, a blurred dining room behind, phone photo"
+    },
+    {
+      "id": "ub_kitchen_cook",
+      "title": "Cooking",
+      "shot": "upper body",
+      "head": "three-quarter left",
+      "aspect": "4:5",
+      "group": "home",
+      "prompt": "a half-body shot cooking at a kitchen counter, stirring a pan and looking at the camera with a big smile, a white t-shirt with an apron, bright daylight from a window, ingredients on the counter, candid phone photo"
+    },
+    {
+      "id": "ub_car_wheel",
+      "title": "Driving",
+      "shot": "upper body",
+      "head": "three-quarter right",
+      "aspect": "4:5",
+      "group": "car",
+      "prompt": "a half-body shot from the passenger seat of a car, one hand on the steering wheel, looking at the road with a relaxed expression, a grey crew-neck sweatshirt, sunlight through the side window, passenger's phone photo"
+    },
+    {
+      "id": "ub_bookstore",
+      "title": "Bookstore",
+      "shot": "upper body",
+      "head": "three-quarter left",
+      "aspect": "4:5",
+      "group": "indoor_warm",
+      "prompt": "a half-body shot in a cosy bookstore, holding an open book and glancing at the camera with a small smile, a camel coat over a cream knit, warm tungsten light, tall wooden bookshelves behind, candid phone photo"
+    },
+    {
+      "id": "ub_rooftop",
+      "title": "Rooftop evening",
+      "shot": "upper body",
+      "head": "front",
+      "aspect": "4:5",
+      "group": "outdoor_warm",
+      "prompt": "a half-body shot on a city rooftop at dusk, leaning on a railing with a soft smile, a light denim shirt, the last warm light of sunset and city lights starting behind, phone photo"
+    },
+    {
+      "id": "ub_sofa",
+      "title": "Sofa at home",
+      "shot": "upper body",
+      "head": "front",
+      "aspect": "4:5",
+      "group": "home",
+      "prompt": "a half-body shot curled up on a sofa with a blanket, holding a mug, a relaxed, content expression, an oversized hoodie, warm evening lamp light, a living room behind, candid phone photo"
+    },
+    {
+      "id": "ub_snow",
+      "title": "Winter snow",
+      "shot": "upper body",
+      "head": "front",
+      "aspect": "4:5",
+      "group": "winter",
+      "prompt": "a half-body shot outdoors in falling snow, snowflakes in the air, laughing, a zipped-up puffy black winter jacket and a knitted scarf, soft grey winter light, snowy trees behind, phone photo"
+    },
+    {
+      "id": "fb_street_walk",
+      "title": "Walking the street",
+      "shot": "full body",
+      "head": "front",
+      "aspect": "2:3",
+      "group": "city",
+      "prompt": "a full-body shot walking toward the camera on a city sidewalk, mid-step, a neutral, confident expression, a long beige trench coat over a white t-shirt, jeans and white sneakers, soft overcast daylight, buildings and parked cars behind, street-style photo"
+    },
+    {
+      "id": "fb_beach",
+      "title": "Beach walk",
+      "shot": "full body",
+      "head": "three-quarter left",
+      "aspect": "2:3",
+      "group": "beach",
+      "prompt": "a full-body shot walking barefoot along the shoreline, looking toward the sea with a relaxed smile, a loose white linen shirt buttoned up over a white tank top, and light shorts, bright afternoon sun, waves and wet sand, candid phone photo"
+    },
+    {
+      "id": "fb_stairs",
+      "title": "Sitting on steps",
+      "shot": "full body",
+      "head": "front",
+      "aspect": "2:3",
+      "group": "city",
+      "prompt": "a full-body shot sitting on old stone steps, elbows on the knees, looking at the camera with a calm expression, a black leather jacket, a white t-shirt, black jeans and boots, soft shade, an old building behind, phone photo"
+    },
+    {
+      "id": "fb_hiking",
+      "title": "Hiking trail",
+      "shot": "full body",
+      "head": "three-quarter right",
+      "aspect": "2:3",
+      "group": "nature",
+      "prompt": "a full-body shot on a mountain hiking trail, standing with a hand on a backpack strap, a big smile, a green fleece, hiking pants and boots, clear midday light, pine trees and mountains behind, phone photo"
+    },
+    {
+      "id": "fb_mirror_outfit",
+      "title": "Outfit mirror selfie",
+      "shot": "full body",
+      "head": "front",
+      "aspect": "9:16",
+      "group": "home",
+      "prompt": "a full-length mirror selfie in a hallway, holding the phone at chest height, a relaxed expression, a black blazer, white top, straight-leg jeans and loafers, flat daylight, a wooden floor, phone photo with the phone visible"
+    },
+    {
+      "id": "fb_gym_floor",
+      "title": "Gym floor",
+      "shot": "full body",
+      "head": "three-quarter left",
+      "aspect": "2:3",
+      "group": "gym",
+      "prompt": "a full-body shot standing on a gym floor next to a squat rack, a focused expression, a grey training t-shirt, black training pants and training shoes, bright gym lighting, mirrors and equipment behind, candid phone photo"
+    },
+    {
+      "id": "fb_park_grass",
+      "title": "Picnic in the park",
+      "shot": "full body",
+      "head": "front",
+      "aspect": "3:2",
+      "group": "outdoor_day",
+      "prompt": "a full-body shot sitting on a picnic blanket on the grass, leaning back on the hands, laughing, a buttoned light linen shirt and light trousers, warm afternoon sun, trees and other people far behind, candid phone photo"
+    },
+    {
+      "id": "fb_night_city",
+      "title": "City at night",
+      "shot": "full body",
+      "head": "front",
+      "aspect": "2:3",
+      "group": "night",
+      "prompt": "a full-body shot standing on a wet city street at night, hands in the coat pockets, a soft smile, a buttoned dark wool coat over a black sweater, black trousers and boots, street lights and shop windows reflecting on the pavement, phone night photo with some grain"
+    },
+    {
+      "id": "fb_back_view",
+      "title": "From behind",
+      "shot": "full body",
+      "head": "back",
+      "aspect": "2:3",
+      "group": "nature",
+      "prompt": "a full-body shot from behind, walking away along a forest path, a rust-coloured knit sweater, jeans and boots, soft green forest light, tall trees on both sides, candid photo"
+    },
+    {
+      "id": "fb_studio_white",
+      "title": "Clean studio full body",
+      "shot": "full body",
+      "head": "three-quarter right",
+      "aspect": "2:3",
+      "group": "studio",
+      "prompt": "a full-body shot standing in a photo studio, weight on one leg, a relaxed, confident expression, a fitted white t-shirt, blue jeans and white sneakers, soft even studio light, a seamless light grey backdrop, shot on a full-frame camera, real skin texture"
+    }
+  ]
+}
