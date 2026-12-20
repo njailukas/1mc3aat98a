@@ -111,7 +111,7 @@ REFS = {
     "head_back": ["face_front", "face_profile_left", "face_profile_right", "body_front"],
     **{k: ["body_front"] for k in HEAD_REFS},
     **{k: ["face_front"] for k, *_ in EXPRESSIONS},
-    # the 3/4 back views (2026-12-16, "so that the lora has every angle"), one to each side: turned on from the back
+    # the 3/4 back views (2026-12-16, so a LoRA dataset has every angle), one to each side: turned on from the back
     # toward the left or the right side, so each is built from its back view plus the side view it turns toward (the
     # hair and the outline of the face from <Picture 2>). They need the back first. ("face_3q_back" / "body_3q_back" are
     # the left ones: their keys stay as they were first made.)
@@ -348,7 +348,7 @@ BODY_3Q_BACK_HAIR = (" Hair that hangs below the chin in <Picture 1> is in the f
                      "and the same colour, falling down the back. If no hair shows in <Picture 1>, none shows here.")
 
 
-# Regenerate gave the same picture (2026-12-16: three Jane 3/4 renders with three seeds were nearly identical). H3
+# Regenerate gave the same picture (2026-12-16: three 3/4 renders of one character with three seeds were nearly identical). H3
 # follows its references so closely that the seed barely moves a turned head; the wording does. Every render of a 3/4
 # angle (face, body, back) picks its turn, head tilt and gaze from its own seed, so each regenerate is a new take while
 # the angle stays a 3/4 view. The same seed always gives the same wording (a version can be rendered again).

@@ -773,7 +773,7 @@ function setup(node) {
   const bDl = h("button", { type: "button", class: "gx-btn", title: "Download this image" }, icon("down"), h("span", {}, "Download"));
   const bVer = h("button", { type: "button", class: "gx-btn cmpb" }, icon("hist"), h("span", { class: "lbl" }, "Versions"), icon("chev"));
   // captions (View sheet): pick the trigger word, then Generate captions writes one for every image of the sheet
-  const trigIn = h("input", { spellcheck: "false", placeholder: "pick one, e.g. J4ne", title: "The word your LoRA is trained on: every caption starts with it" });
+  const trigIn = h("input", { spellcheck: "false", placeholder: "pick one, e.g. M1ra", title: "The word your LoRA is trained on: every caption starts with it" });
   const trigBox = h("label", { class: "trigbox", title: "The word your LoRA is trained on: every caption starts with it" }, h("span", {}, "Trigger word"), trigIn);
   const bCap = btn("cap", "Generate captions", "pri");
   const bCaps = h("button", { type: "button", class: "gx-btn" }, icon("cap"), h("span", { class: "lbl" }, "Captions"));

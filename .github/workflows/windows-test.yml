@@ -19,6 +19,11 @@ jobs:
           python-version: "3.13"
       - run: pip install -q mediapipe ultralytics pillow numpy
       - run: python wintest/mp_check.py wintest/packs/ComfyUI-GhostAI
+        if: runner.os == 'Windows'
+      - name: The pack's own MediaPipe loader (bundled libs on Linux)
+        run: |
+          pip install -q opencv-python-headless
+          python wintest/linux_libs_check.py wintest/packs/ComfyUI-GhostAI
 
   windows:
     runs-on: windows-latest
