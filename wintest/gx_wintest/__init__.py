@@ -1,39 +1,33 @@
-"""Windows smoke test for the GhostAI node packs: runs the parts of the packs that touch the OS (bundled libs, MediaPipe,
-YOLO, OpenCV, file links/renames) on the ComfyUI Windows portable Python, CPU only, one step per process so a native
-crash names the step that caused it.
-
-usage: python smoke.py <ComfyUI dir> <custom_nodes pack folder> <step>
-"""
+"""GhostAI Windows test node: GET /gxtest/run?pack=<custom_nodes folder>&step=<name> runs one smoke step inside the
+running ComfyUI (the real environment) and returns its output. A native crash takes ComfyUI down, which the runner sees."""
+import contextlib
 import importlib
+import io
 import os
 import shutil
 import sys
 import tempfile
 import time
 import traceback
-import types
 
-COMFY, PACK, STEP = sys.argv[1], sys.argv[2], sys.argv[3]
-sys.path.insert(0, COMFY)
-os.chdir(COMFY)
-sys.argv = [sys.argv[0], "--cpu"]  # ComfyUI parses its own args on import
+import folder_paths
 
-import folder_paths  # noqa: E402
-
-OUT = tempfile.mkdtemp(prefix="gx_out_")
-folder_paths.set_output_directory(OUT)
+PACK = None
 
 
-def pkg(folder):
-    """Imports the pack as a package without running its __init__ (no server needed)."""
-    name = "gx_" + os.path.basename(folder).replace("-", "_")
-    m = types.ModuleType(name)
-    m.__path__ = [folder]
-    sys.modules[name] = m
-    return lambda sub: importlib.import_module(f"{name}.{sub}")
+def mod(sub):
+    """The submodule of the pack ComfyUI already loaded (found by folder, whatever name ComfyUI gave the package)."""
+    folder = os.path.normcase(os.path.join(folder_paths.base_path, "custom_nodes", PACK))
+    for name, m in list(sys.modules.items()):
+        if os.path.normcase(os.path.dirname(getattr(m, "__file__", "") or "")) == folder and name.count(".") == 0:
+            return importlib.import_module(f"{name}.{sub}")
+    raise RuntimeError(f"ComfyUI did not load {PACK}")
 
 
-mod = pkg(PACK)
+def check(cond, what):
+    print(("  ok   " if cond else "  FAIL ") + what, flush=True)
+    if not cond:
+        raise AssertionError(what)
 
 
 def image():
@@ -75,7 +69,8 @@ def pose_steps(m):
 
 
 def step_import_all():
-    names = [f[:-3] for f in os.listdir(PACK) if f.endswith(".py") and f != "__init__.py"]
+    folder = os.path.join(folder_paths.base_path, "custom_nodes", PACK)
+    names = [f[:-3] for f in os.listdir(folder) if f.endswith(".py") and f != "__init__.py"]
     for n in sorted(names):
         mod(n)
         print("  ok   import", n, flush=True)
@@ -100,7 +95,10 @@ def step_face_builder_eyes():
 def step_hairlock():
     import numpy as np
     m = mod("ghostai_hairlock")
-    rgb = np.asarray(image())
+    pil = image()
+    x1, y1, x2, y2 = mod("ghostai_content")._faces(pil)[0]
+    w, h = x2 - x1, y2 - y1
+    rgb = np.asarray(pil.crop((int(max(0, x1 - w)), int(max(0, y1 - h)), int(min(pil.width, x2 + w)), int(min(pil.height, y2 + h)))))
     pts = m.landmarks(rgb)
     check(pts is not None and len(pts) > 400, "hair lock landmarks")
     out, info = m.hair_lock(rgb, rgb)
@@ -148,15 +146,37 @@ def step_free_prompt_faces():
     face_steps(mod("ghostai_free_prompt"))
 
 
-if __name__ == "__main__":
+
+def run(pack, step):
+    global PACK
+    PACK = pack
+    out = tempfile.mkdtemp(prefix="gx_out_")
+    old = folder_paths.get_output_directory()
+    folder_paths.set_output_directory(out)
+    buf = io.StringIO()
+    ok = True
     t = time.time()
-    try:
-        globals()["step_" + STEP]()
-    except SystemExit:
-        raise
-    except BaseException:
-        traceback.print_exc()
-        raise SystemExit(2)
-    finally:
-        shutil.rmtree(OUT, ignore_errors=True)
-    print(f"  done in {time.time() - t:.1f}s", flush=True)
+    with contextlib.redirect_stdout(buf):
+        try:
+            globals()["step_" + step]()
+        except BaseException:
+            ok = False
+            traceback.print_exc(file=buf)
+    folder_paths.set_output_directory(old)
+    shutil.rmtree(out, ignore_errors=True)
+    return ok, buf.getvalue() + f"  ({time.time() - t:.1f}s)"
+
+
+try:
+    from aiohttp import web
+    from server import PromptServer
+
+    @PromptServer.instance.routes.get("/gxtest/run")
+    async def _run(req):
+        ok, text = run(req.query["pack"], req.query["step"])
+        return web.json_response({"ok": ok, "out": text})
+except Exception as e:
+    print("[gx_wintest] routes not registered:", e)
+
+NODE_CLASS_MAPPINGS = {}
+NODE_DISPLAY_NAME_MAPPINGS = {}

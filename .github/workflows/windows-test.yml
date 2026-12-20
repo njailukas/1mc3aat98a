@@ -28,6 +28,7 @@ jobs:
           $py = Join-Path $root.FullName "python_embeded\python.exe"
           & $py --version
           & $py -c "import torch, sys; print('torch', torch.__version__, 'python', sys.version)"
+          Copy-Item wintest\gx_wintest (Join-Path $root.FullName "ComfyUI\custom_nodes\gx_wintest") -Recurse
           foreach ($p in Get-ChildItem wintest\packs -Directory) {
             Copy-Item $p.FullName (Join-Path $root.FullName "ComfyUI\custom_nodes\$($p.Name)") -Recurse
             & $py -m pip install -q -r (Join-Path $p.FullName "requirements.txt")
@@ -56,11 +57,10 @@ jobs:
           Stop-Process -Id $p.Id -Force
           if ((Get-Content comfy.log, comfy.err -Raw) -match "IMPORT FAILED.*GhostAI") { throw "a GhostAI pack failed to import" }
 
-      - name: Run the smoke steps (one process each)
+      - name: Run the smoke steps inside ComfyUI (fresh start per step)
         run: |
           $py = Join-Path $env:ROOT "python_embeded\python.exe"
-          $comfy = Join-Path $env:ROOT "ComfyUI"
-          $cn = Join-Path $comfy "custom_nodes"
+          $main = Join-Path $env:ROOT "ComfyUI\main.py"
           $steps = @(
             @("ComfyUI-GhostAI", "import_all"), @("ComfyUI-GhostAI", "content_faces"), @("ComfyUI-GhostAI", "content_pose"),
             @("ComfyUI-GhostAI", "face_builder_eyes"), @("ComfyUI-GhostAI", "hairlock"), @("ComfyUI-GhostAI", "sheet_files"),
@@ -69,12 +69,25 @@ jobs:
             @("ComfyUI-GhostAI-Free", "import_all"), @("ComfyUI-GhostAI-Free", "free_prompt_faces")
           )
           $failed = @()
+          $n = 0
           foreach ($s in $steps) {
+            $n++
             "=== $($s[0]) :: $($s[1])"
-            & $py -s wintest\smoke.py $comfy (Join-Path $cn $s[0]) $s[1] 2>&1 | ForEach-Object { "$_" }
-            $code = $LASTEXITCODE
-            "--- exit code $code"
-            if ($code -ne 0) { $failed += "$($s[0]) :: $($s[1]) (exit $code)" }
+            $p = Start-Process $py -ArgumentList "-s `"$main`" --cpu --listen 127.0.0.1 --port 8188" -WorkingDirectory (Join-Path $env:ROOT "ComfyUI") -RedirectStandardOutput "step$n.log" -RedirectStandardError "step$n.err" -PassThru
+            $up = $false
+            for ($i = 0; $i -lt 60; $i++) { Start-Sleep 2; try { Invoke-WebRequest http://127.0.0.1:8188/system_stats -UseBasicParsing | Out-Null; $up = $true; break } catch {}; if ($p.HasExited) { break } }
+            if (-not $up) { "  ComfyUI did not start"; Get-Content "step$n.err" -Tail 30; $failed += "$($s[0]) :: $($s[1]) (no start)"; continue }
+            try {
+              $r = Invoke-RestMethod "http://127.0.0.1:8188/gxtest/run?pack=$($s[0])&step=$($s[1])" -TimeoutSec 600
+              $r.out
+              if (-not $r.ok) { $failed += "$($s[0]) :: $($s[1]) (error)" }
+            } catch {
+              Start-Sleep 2
+              "  REQUEST FAILED: $($_.Exception.Message)"
+              if ($p.HasExited) { "  ComfyUI CRASHED, exit code $($p.ExitCode)"; $failed += "$($s[0]) :: $($s[1]) (crash $($p.ExitCode))" } else { $failed += "$($s[0]) :: $($s[1]) (request failed)" }
+              "  --- last ComfyUI output:"; Get-Content "step$n.log", "step$n.err" -Tail 25
+            }
+            if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force; Start-Sleep 2 }
           }
           "`n===== SUMMARY ====="
           if ($failed.Count) { $failed; exit 1 } else { "all steps passed" }
@@ -88,3 +101,5 @@ jobs:
             comfy.log
             comfy.err
             object_info.json
+            step*.log
+            step*.err
