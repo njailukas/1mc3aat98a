@@ -30,11 +30,15 @@ def check(cond, what):
         raise AssertionError(what)
 
 
-def image():
+def image(name="face"):
+    """face: the right half of zidane.jpg (a close face); body: bus.jpg (a full person). From the ultralytics package."""
     from PIL import Image
     import ultralytics
-    p = os.path.join(os.path.dirname(ultralytics.__file__), "assets", "zidane.jpg")
-    return Image.open(p).convert("RGB")
+    a = os.path.join(os.path.dirname(ultralytics.__file__), "assets")
+    if name == "body":
+        return Image.open(os.path.join(a, "bus.jpg")).convert("RGB")
+    im = Image.open(os.path.join(a, "zidane.jpg")).convert("RGB")
+    return im.crop((im.width // 2, 0, im.width, im.height))
 
 
 def check(cond, what):
@@ -57,7 +61,7 @@ def face_steps(m):
 
 
 def pose_steps(m):
-    pil = image()
+    pil = image("body")
     seg = m._segmenter()
     check(seg is not None, "MediaPipe pose segmenter loads")
     main, others = m.person_masks(pil)
