@@ -146,6 +146,23 @@ def step_free_swap_files():
     check(not os.path.isdir(os.path.join(root, "TESTGHOST")), "delete moves it away")
 
 
+def step_pe_read():
+    """The 27B prompt enhancer reading a photo, exactly as the Content Generator does (needs a GPU and the model)."""
+    import torch
+    C = mod("ghostai_content")
+    pe = os.environ.get("GX_PE", "qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors")
+    scene = C._from_pil(image("body"))
+    t = time.time()
+    clip = C._enhancer(pe)
+    print(f"  ok   enhancer loaded in {time.time() - t:.0f}s", flush=True)
+    t = time.time()
+    read = C._read_photo_cached(pe, scene)
+    print(f"  read in {time.time() - t:.0f}s, VRAM peak {torch.cuda.max_memory_allocated() / 2**30:.1f} GB", flush=True)
+    check(bool(read), "the enhancer returned a reading")
+    print("  keys:", sorted(read)[:30], flush=True)
+    print("  expression_type:", read.get("expression_type"), "| framing:", read.get("framing"), flush=True)
+
+
 def step_free_prompt_faces():
     face_steps(mod("ghostai_free_prompt"))
 
