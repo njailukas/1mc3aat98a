@@ -6,6 +6,20 @@ on:
   workflow_dispatch:
 
 jobs:
+  mediapipe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -q mediapipe ultralytics pillow numpy
+      - run: python wintest/mp_check.py wintest/packs/ComfyUI-GhostAI
+
   windows:
     runs-on: windows-latest
     timeout-minutes: 60
