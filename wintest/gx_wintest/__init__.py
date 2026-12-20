@@ -163,6 +163,15 @@ def step_pe_read():
     print("  expression_type:", read.get("expression_type"), "| framing:", read.get("framing"), flush=True)
 
 
+def step_pe_read_full():
+    """pe_read plus the whole reading, to judge whether the text is sensible (not garbage)."""
+    import json
+    step_pe_read()
+    C = mod("ghostai_content")
+    pe = os.environ.get("GX_PE", "qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors")
+    print(json.dumps(C._read_photo_cached(pe, C._from_pil(image("body"))), indent=1)[:6000], flush=True)
+
+
 def step_free_prompt_faces():
     face_steps(mod("ghostai_free_prompt"))
 
