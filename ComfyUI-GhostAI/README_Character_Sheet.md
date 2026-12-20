@@ -63,7 +63,7 @@ The **GhostAI Workflow** card (top left) shows the workflow's name (click to ren
 ### Setup
 **On RunPod:** deploy the Ghost AI template from the RunPod link you received. ComfyUI, this node pack, the workflows and every model below are installed for you on the first start. The rest of this section is for installing it yourself.
 
-**ComfyUI v0.46.4** (tested; v0.47.0 breaks the 27B prompt enhancer the other workflows use), a **24 GB GPU**, 64 GB+ RAM, and the custom node pack **ComfyUI-GhostAI** (copy it into `ComfyUI/custom_nodes/` and restart ComfyUI). The pack needs a few Python packages (`pip install -r ComfyUI-GhostAI/requirements.txt`: OpenCV, MediaPipe, Ultralytics, scikit-image) and the face detector `face_yolov8m.pt` ([Bingsu/adetailer](https://huggingface.co/Bingsu/adetailer/resolve/main/face_yolov8m.pt)) in `models/ultralytics/bbox/`.
+**ComfyUI v0.46.4** (tested; v0.49.0 works too for the 27B prompt enhancer the other workflows use; skip v0.47.0, it breaks that enhancer), a **24 GB GPU**, 64 GB+ RAM, and the custom node pack **ComfyUI-GhostAI** (copy it into `ComfyUI/custom_nodes/` and restart ComfyUI). The pack needs a few Python packages (`pip install -r ComfyUI-GhostAI/requirements.txt`: OpenCV, MediaPipe, Ultralytics, scikit-image) and the face detector `face_yolov8m.pt` ([Bingsu/adetailer](https://huggingface.co/Bingsu/adetailer/resolve/main/face_yolov8m.pt)) in `models/ultralytics/bbox/`.
 
 | Model · [Comfy-Org/MiniMax-H3-Image](https://huggingface.co/Comfy-Org/MiniMax-H3-Image) | Folder | Size |
 |---|---|---|

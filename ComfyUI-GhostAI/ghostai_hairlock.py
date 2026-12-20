@@ -39,7 +39,7 @@ def _landmarker():
     if "face" not in _CACHE:
         _CACHE["face"] = None
         try:
-            for name in ("libGLdispatch.so.0", "libEGL.so.1", "libGLESv2.so.2"):  # bundled for pods without them
+            for name in (("libGLdispatch.so.0", "libEGL.so.1", "libGLESv2.so.2") if sys.platform.startswith("linux") else ()):  # bundled for Linux pods without them
                 p = os.path.join(HERE, "lib", name)
                 if os.path.exists(p):
                     try:

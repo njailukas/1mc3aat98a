@@ -6,6 +6,7 @@ and light guide (ghostai_recreate.py). The character's face, hair, marks and bod
 rest from the photo. This Rebuild replaced the character swap on 2026-12-14 (a swap kept the photo person's build);
 Playground and From prompt were removed the same day."""
 import ctypes
+import sys
 import json
 import math
 import os
@@ -237,7 +238,7 @@ def _landmarker():
     if "mp" not in _CACHE:
         _CACHE["mp"] = None
         try:
-            for name in ("libGLdispatch.so.0", "libEGL.so.1", "libGLESv2.so.2"):  # bundled for pods without them
+            for name in (("libGLdispatch.so.0", "libEGL.so.1", "libGLESv2.so.2") if sys.platform.startswith("linux") else ()):  # bundled for Linux pods without them
                 path = os.path.join(HERE, "lib", name)
                 if os.path.exists(path):
                     try:

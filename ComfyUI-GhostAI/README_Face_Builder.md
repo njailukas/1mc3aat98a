@@ -37,7 +37,7 @@ The **GhostAI Workflow** card (top left) shows the workflow's name (click to ren
 ### Setup
 **On RunPod:** deploy the Ghost AI template from the RunPod link you received. ComfyUI, this node pack, the workflows and every model below are installed for you on the first start. The rest of this section is for installing it yourself.
 
-- **ComfyUI v0.46.4** (tested). Don't update to v0.47.0 yet: its new GPU-kernel package makes the 27B prompt enhancer write garbage. To go back: `git checkout v0.46.4` and `pip install comfy-kitchen==0.2.41 comfyui-frontend-package==1.59.6`.
+- **ComfyUI v0.46.4** (tested). v0.49.0 works too (the 27B prompt enhancer tested on it). Skip v0.47.0: its GPU-kernel package made the 27B prompt enhancer write garbage. To go back to v0.46.4: `git checkout v0.46.4` and `pip install comfy-kitchen==0.2.41 comfyui-frontend-package==1.59.6`.
 - A **24 GB GPU** (tested on an RTX PRO 4000 Blackwell), 64 GB+ RAM, about **55 GB** of disk for the models.
 - The custom node pack **ComfyUI-GhostAI**: copy the `ComfyUI-GhostAI` folder into `ComfyUI/custom_nodes/` and restart ComfyUI. No other custom nodes are needed. The pack needs a few Python packages (`pip install -r ComfyUI-GhostAI/requirements.txt`: OpenCV, MediaPipe, Ultralytics, scikit-image) and the face detector `face_yolov8m.pt` ([Bingsu/adetailer](https://huggingface.co/Bingsu/adetailer/resolve/main/face_yolov8m.pt)) in `models/ultralytics/bbox/`.
 
