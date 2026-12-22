@@ -183,7 +183,7 @@ BODY_PROMPT = (
     "same outfit as in <Picture 1> with nothing added, removed or changed, the same footwear or bare feet as in <Picture 1>, the same plain "
     "light-grey backdrop and floor, the same light, colors and photo look as in <Picture 1>, and the same camera height and "
     "distance, so the whole body from the top of the hair to the feet is in frame at the same size. Only the viewing "
-    "angle changes: {angle}.{extra}{sides}{hair} A relaxed, neutral standing pose with the arms hanging naturally. "
+    "angle changes: {angle}.{worn}{extra}{sides}{hair} A relaxed, neutral standing pose with the arms hanging naturally. "
     "Photorealistic, the same natural skin texture as in <Picture 1>, sharp focus."
 )
 SIDES = (" Features that exist on one side only (scars, moles, freckle patches, a different eye colour in one eye, the "
@@ -487,10 +487,22 @@ def neck_down(t):
     return t[:, top:, :, :]
 
 
+# What is worn on the face and head (2026-12-22, member feedback: a character's glasses were left out of every angle and
+# every expression). The prompts named eye colour, skin, hair and clothing at the shoulders, so H3 kept those, but
+# nothing said that what is worn on the face stays, and "no new ... accessories" reads like "no accessories". Glasses
+# are not named here: H3 paints what is named, so "glasses" in every prompt would put them on characters who have none.
+# The sentence points at <Picture 1> instead and says both ways (kept if there, none added if not). On its own it did
+# NOT bring the glasses back (same seeds: profile right and 3/4 left still bare), so the face front is also read in
+# words (AUTO_WORN, read_worn); with both, every face angle and expression kept them, and a character without glasses
+# got none (2026-12-22 test).
+WORN = (" Anything {s} wears on the face or head in <Picture 1> is still worn, exactly as it is there and in the same "
+        "place; nothing worn there is taken off, and nothing is added that <Picture 1> does not show.")
+
+
 FACE_PROMPT = (
     "A close-up portrait photograph of the same {n} as in <Picture 1>: exactly the same face and facial features, the same "
     "eye color, skin tone, hairstyle and hair color, and exactly the same clothing, or lack of clothing, at the shoulders "
-    "and neckline as in <Picture 1>: nothing added, removed or changed (no new straps, tops or accessories). Head and "
+    "and neckline as in <Picture 1>: nothing added, removed or changed (no new straps, tops or accessories).{worn} Head and "
     "shoulders framing, the same plain light-grey backdrop, the same light, colors and photo look as in <Picture 1>, "
     "neutral expression. Only the angle changes: {angle}.{extra}{sides}{hair} Photorealistic, the same natural skin "
     "texture as in <Picture 1>, sharp focus on the face, eyes and hair."
@@ -516,7 +528,7 @@ EXPR_PROMPT = (
     "The same {n} as in <Picture 1>, photographed again in exactly the same way: the same face and facial features, the "
     "same eye colour, skin tone, hairstyle and hair colour, the same clothing, or lack of clothing, at the shoulders and "
     "neckline, the same head and shoulders framing from the front, the head straight and facing the camera, the same "
-    "plain light-grey backdrop, the same light, colours and photo look as in <Picture 1>.{hold} Only the facial expression "
+    "plain light-grey backdrop, the same light, colours and photo look as in <Picture 1>.{worn}{hold} Only the facial expression "
     "changes: {expr}. It is this person's own natural expression, as in a candid photo, never exaggerated or "
     "theatrical; the face keeps exactly its shape, only the muscles move. The skin looks exactly as in <Picture 1>, with "
     "every detail on it in the same place and moving naturally with the skin: nothing is added, removed or mirrored."
@@ -541,16 +553,91 @@ EXPR_HOLD = (" The hairstyle stays exactly as it is in <Picture 1>, unchanged: w
 
 def angle_prompt(key, pr, n_refs=None, v=None):
     if key in EXPR_WORDS:
-        return EXPR_PROMPT.format(expr=EXPR_WORDS[key], hair=HAIR, hold=EXPR_HOLD, **pr)
+        return EXPR_PROMPT.format(expr=EXPR_WORDS[key], hair=HAIR, hold=EXPR_HOLD, worn=WORN.format(**pr), **pr)
     v = v or {}
     angle = vary(ANGLES[key].format(**pr), v)
     if key.startswith("body"):
         extra = BODY_EXTRA.format(**pr) if len(HEAD_REFS[key]) > 2 else ""
-        return BODY_PROMPT.format(angle=angle, extra=v.get("tilt", "") + extra, sides=sides_for(key), hair=HAIR, **pr)
+        return BODY_PROMPT.format(angle=angle, extra=v.get("tilt", "") + extra, sides=sides_for(key), hair=HAIR,
+                                  worn=WORN.format(**pr), **pr)
     extra = v.get("tilt", "") + FACE_EXTRA[key]
     if key in OPTIONAL and (n_refs or 0) > len(REFS[key]):  # the other profile came along as <Picture 2>
         extra += SHAPE_FROM_OTHER
-    return FACE_PROMPT.format(angle=angle, extra=extra, sides=sides_for(key), hair=HAIR, **pr)
+    return FACE_PROMPT.format(angle=angle, extra=extra, sides=sides_for(key), hair=HAIR, worn=WORN.format(**pr), **pr)
+
+
+# Character notes (2026-12-21, member feedback: a character's glasses were left out of every angle and expression, and her
+# braid took 10 tries in the back views). The user's own words, added to every prompt of that character, and a one-off
+# fix for a single render. Never filled in for them: H3 paints what is named, so a sentence about glasses for everyone
+# would put glasses on characters who have none. Empty notes leave every prompt exactly as it was.
+NOTES = " These details of the {n} stay exactly as they are in the pictures, wherever they are in view: {notes}."
+# Neck-down angles show no head. A note about glasses brought glasses (and an eye) back at the top edge of the back and
+# side views in 2/2 takes, even with "the frame starts below the chin", so they only get the notes about what can be
+# below the chin (a braid, a tattoo): any part of the notes that names something of the head is left out there.
+NOTES_NECK = (" These details stay exactly as in the pictures where they are in this frame (the frame still starts just "
+              "below the chin): {notes}.")
+HEAD_ONLY = re.compile(
+    r"\b(glasses|spectacles|specs|eyewear|sunglasses|monocle|earrings?|ears?|nose|nostrils?|septum|eyes?|eyebrows?|brows?|"
+    r"lash(es)?|lids?|lips?|mouth|teeth|tooth|braces|tongue|face|facial|cheeks?|chin|jaw|forehead|temples?|beard|"
+    r"mustache|moustache|stubble|goatee|sideburns|hat|cap|beanie|headband|hairband|hair ?clips?|bandana|headscarf|hijab|"
+    r"turban|makeup|make-up|lipstick|eyeliner|mascara|blush|bangs|fringe|hairline|parting|part|dimples?)\b", re.I)
+
+
+def neck_notes(notes):
+    """The parts of the notes that can show below the chin (split at commas, semicolons, full stops and "and")."""
+    parts = [x.strip() for x in re.split(r"[,;.]|\band\b|\bwith\b", notes or "") if x.strip()]
+    return ", ".join(x for x in parts if not HEAD_ONLY.search(x))
+
+
+def _sentence(t):
+    t = " ".join(str(t or "").split())[:600].strip()
+    return t.rstrip(" .;,") if t else ""
+
+
+# What is worn on the face, read from the face front (2026-12-22, "whatever is in the face reference gets translated").
+# The WORN sentence alone kept the hair better but still lost the glasses in the profiles: H3 keeps what is named, like
+# the eye colour. So the 27B prompt enhancer names what this character wears on the face and head, and how the hair is
+# tied if it is (a braid, a ponytail ...), once per face front (saved in character.json as "worn"), and those words go
+# into every prompt like the Always keep notes: neck-down angles only get the part below the chin (neck_notes).
+# Nothing is read for loose hair and a bare face ("none"), so their prompts stay as they were.
+AUTO_WORN = True
+WORN_READ = ("Look at the person in <Picture 1>, for an image prompt. Return one JSON object with one key, \"worn\": a "
+             "short comma-separated list of what the person wears on the face or head, each with its shape and colour "
+             "(glasses or sunglasses with the frame shape and colour, earrings, nose, lip or eyebrow piercings, a hat, "
+             "cap, headband, hair clips), followed, only if the hair is tied up or braided (a braid, a ponytail, a bun, "
+             "pigtails), by how it is tied and how long it hangs, for example \"one long thick braid down to the chest\". "
+             "Never mention loose hair, the face, the skin, make-up or clothes, and never name a left or right side. If "
+             "nothing is worn on the face or head and the hair is not tied: \"none\".")
+
+
+def read_worn(face, clip=None):
+    """What the character wears on the face and head (and tied hair), in a few words, from the face front ("" if none
+    or if the prompt enhancer can't be used). clip: the reader to use (default: the 27B prompt enhancer)."""
+    try:
+        from comfy_extras.nodes_textgen import TextGenerateV2
+        from .ghostai_content import _enhancer, _parse_json
+        out = TextGenerateV2.execute(
+            clip=clip if clip is not None else _enhancer(PE_MODEL), prompt=WORN_READ, max_length=1024, thinking=False, use_default_template=True,
+            system_prompt="Answer with exactly one JSON object and nothing else.", images={"image1": face},
+            sampling_mode={"sampling_mode": "on", "temperature": 0.3, "top_k": 20, "top_p": 0.95, "min_p": 0.0,
+                           "repetition_penalty": 1.0, "presence_penalty": 0.0, "seed": 1})
+        t = _sentence((_parse_json(out[0]) or {}).get("worn"))
+    except Exception as e:
+        print(f"[GhostAI] Character Sheet: could not read what is worn on the face ({e})")
+        return ""
+    return "" if t.lower() in ("none", "no", "n/a", "nothing") else t
+
+
+def add_notes(prompt, notes="", fix="", neck=False):
+    """The character's notes and this render's fix, after the prompt."""
+    notes, fix = _sentence(notes), _sentence(fix)
+    if neck:
+        notes = neck_notes(notes)
+    if notes:
+        prompt += (NOTES_NECK if neck else NOTES).format(notes=notes, **PERSON)
+    if fix:
+        prompt += " " + fix[0].upper() + fix[1:] + "."
+    return prompt
 
 
 # H3 sometimes turns the head the wrong way (asked for the nose to the left, drew it to the right), which also puts the
@@ -966,6 +1053,32 @@ def assemble_sheet(folder, name, include=None):
 PE_MODEL = "qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors"
 
 
+# The H3 files the workflow's loaders start on; a sheet node with nothing wired in (API use) loads these itself.
+H3_FILES = {"model": "minimax_h3_image_pruned_int8_convrot.safetensors",
+            "clip": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+            "vae": "minimax_h3_image_vae_fp16.safetensors"}
+_DEFAULTS = {}
+
+
+def h3_models(models=None, model=None, clip=None, vae=None):
+    """MiniMax H3 model, text encoder and VAE: from the workflow's own loaders (wired in), else from the older one-box
+    loader (GhostAIH3Models, workflows saved before 2026-12-22), else the default files (loaded once)."""
+    got = dict(zip(("model", "clip", "vae"), models or (None, None, None)))
+    for k, v in (("model", model), ("clip", clip), ("vae", vae)):
+        if v is not None:
+            got[k] = v
+    for k, v in got.items():
+        if v is None:
+            if k not in _DEFAULTS:
+                f = H3_FILES[k]
+                print(f"[GhostAI] Character Sheet: no {k} wired in, loading {f}")
+                _DEFAULTS[k] = (nodes.UNETLoader().load_unet(f, "default")[0] if k == "model" else
+                                nodes.CLIPLoader().load_clip(f, "minimax", "default")[0] if k == "clip" else
+                                nodes.VAELoader().load_vae(f)[0])
+            got[k] = _DEFAULTS[k]
+    return got["model"], got["clip"], got["vae"]
+
+
 def caption_keys(meta, folder):
     """The sheet's images in sheet order: the uploads and every angle / expression that is rendered and not stale."""
     done = set(rendered_keys(meta, folder))
@@ -999,7 +1112,7 @@ def caption_trigger(meta, name):
         return ""
 
 
-def write_captions(name, folder, meta, trigger):
+def write_captions(name, folder, meta, trigger, reader=None):
     from . import ghostai_dataset as D
     from .ghostai_content import _enhancer, _parse_json
     trigger = D.clean_trigger(trigger)
@@ -1008,7 +1121,7 @@ def write_captions(name, folder, meta, trigger):
     keys = caption_keys(meta, folder)
     if not keys:
         raise ValueError("GhostAI Character Sheet: nothing to caption yet.")
-    pe = _enhancer(PE_MODEL)
+    pe = reader if reader is not None else _enhancer(PE_MODEL)   # the workflow's Photo reader loader, if wired in
     pbar = comfy.utils.ProgressBar(len(keys))
     done = []
     for i, k in enumerate(keys):
@@ -1049,13 +1162,23 @@ def save_caption(name, key, text):
 class GhostAICharacterSheet:
     @classmethod
     def INPUT_TYPES(cls):
+        # The models come from ComfyUI's own loader nodes in the MODELS group (2026-12-22): Load Diffusion Model ->
+        # model (a LoRA loader can go in between), Load CLIP -> clip, Load VAE -> vae, and a second Load CLIP -> reader
+        # for the captions. "models" is the older one-box loader, kept so workflows saved before that still run.
         return {"required": {
-            "models": ("GHOSTAI_H3",),
             "name": ("STRING", {"default": "New character"}),
             "sex": (SEXES, {"default": "woman", "tooltip": "Unused (kept so saved workflows stay aligned)."}),
             "face_image": ("STRING", {"default": ""}),
             "body_image": ("STRING", {"default": ""}),
             "plan": ("STRING", {"default": "{}", "tooltip": "Set by the panel: which angles to render, with their seeds."}),
+        }, "optional": {
+            "model": ("MODEL", {"tooltip": "MiniMax H3 (Load Diffusion Model). A LoRA loader can go in between."}),
+            "clip": ("CLIP", {"tooltip": "The MiniMax H3 text encoder (Load CLIP, type minimax)."}),
+            "vae": ("VAE", {"tooltip": "The MiniMax H3 VAE (Load VAE)."}),
+            "reader": ("CLIP", {"lazy": True, "tooltip": "Photo reader: the 27B H3 prompt enhancer (Load CLIP, type minimax). Reads what the "
+                                "character wears on the face from the face front (once) and writes the captions; only "
+                                "loaded when one of those is needed."}),
+            "models": ("GHOSTAI_H3", {"tooltip": "Older workflows: the one-box H3 models loader."}),
         }}
 
     RETURN_TYPES = ()
@@ -1064,8 +1187,30 @@ class GhostAICharacterSheet:
     CATEGORY = "GhostAI"
     DESCRIPTION = "Character sheet, step by step: front face + body uploads -> 4 face angles, then 5 body angles (MiniMax H3)."
 
-    def build(self, models, name, sex, face_image, body_image, plan):
-        model, clip, vae = models
+    def check_lazy_status(self, name="", face_image="", plan="{}", **kw):
+        """The Photo reader (a 17 GB model) is only loaded when it is needed: for View sheet > Generate captions, and on
+        the first render of a face front, to read what the character wears on the face (saved, so only once)."""
+        if not ("reader" in kw and kw["reader"] is None):   # wired in and not loaded yet (unwired: not in kw at all)
+            return []
+        try:
+            p = json.loads(plan or "{}")
+        except ValueError:
+            p = {}
+        if not isinstance(p, dict):
+            return []
+        if isinstance(p.get("captions"), dict):
+            return ["reader"]
+        if AUTO_WORN and p.get("render") and (face_image or "").strip():
+            try:
+                mp = os.path.join(characters_dir(), safe_name(name), "character.json")
+                meta = json.load(open(mp)) if os.path.exists(mp) else {}
+                if meta.get("worn_for") != _hash(_load(face_image)):
+                    return ["reader"]
+            except Exception:
+                return ["reader"]
+        return []
+
+    def build(self, name, sex, face_image, body_image, plan, model=None, clip=None, vae=None, reader=None, models=None):
         if not (face_image or "").strip() or not (body_image or "").strip():
             raise ValueError("GhostAI Character Sheet: add the front face and the front full-body image first.")
         name = safe_name(name)
@@ -1078,10 +1223,16 @@ class GhostAICharacterSheet:
         meta_p = os.path.join(folder, "character.json")
         meta = json.load(open(meta_p)) if os.path.exists(meta_p) else {}
         if isinstance(plan.get("captions"), dict):   # View sheet -> Generate captions: no render, captions only
-            done = write_captions(name, folder, meta, plan["captions"].get("trigger"))
+            done = write_captions(name, folder, meta, plan["captions"].get("trigger"), reader)
             return {"ui": {"gx_sheet": [dict(character_state(name), rendered=[], captioned=done)]}}
+        model, clip, vae = h3_models(models, model, clip, vae)
         seeds = dict(meta.get("seeds", {}))
         built = dict(meta.get("built_from", {}))
+        if "notes" in plan:   # the panel sends the notes box with every render
+            meta["notes"] = _sentence(plan.get("notes"))
+        notes, fix = meta.get("notes", ""), plan.get("fix", "")
+        if notes or fix:
+            print(f"[GhostAI] notes: {notes or '-'} | fix for this render: {_sentence(fix) or '-'}")
 
         face, body = _load(face_image), _load(body_image)
         ids = {"face_front": _hash(face), "body_front": _hash(body)}
@@ -1091,6 +1242,11 @@ class GhostAICharacterSheet:
                 _to_pil(t).save(os.path.join(folder, f"{k}.png"))
                 meta.setdefault("sources", {})[k] = source_name(src)
         ids.update({k: str(v) for k, v in seeds.items()})
+        if AUTO_WORN and plan.get("render") and meta.get("worn_for") != ids["face_front"]:
+            meta["worn"], meta["worn_for"] = read_worn(face, reader), ids["face_front"]
+            print(f"[GhostAI] Character Sheet: worn on the face (from the face front): {meta['worn'] or 'none'}")
+        if AUTO_WORN and meta.get("worn"):
+            notes = "; ".join(x for x in (meta["worn"], notes) if x)
         # angles whose references changed (with this run's fronts): never used as a helper
         stale_now = stale_keys(dict(meta, uploads={"face_front": ids["face_front"], "body_front": ids["body_front"]}), folder)
 
@@ -1138,10 +1294,12 @@ class GhostAICharacterSheet:
                 used = REFS[key]
                 refs = [ref(k) for k in used]
                 if key in HEAD_3Q_BACK:
-                    img = _render(model, clip, vae, refs, face_3q_back_prompt(pr, v, HEAD_3Q_BACK[key]), *HEAD_BACK_SIZE,
-                                  seed)
+                    img = _render(model, clip, vae, refs, add_notes(face_3q_back_prompt(pr, v, HEAD_3Q_BACK[key]), notes, fix),
+                                  *HEAD_BACK_SIZE, seed)
                 else:
-                    img = _render(model, clip, vae, refs, body_3q_back_prompt(pr, v, bool(hb) and neck, BODY_3Q_BACK[key]),
+                    img = _render(model, clip, vae, refs,
+                                  add_notes(body_3q_back_prompt(pr, v, bool(hb) and neck, BODY_3Q_BACK[key]), notes, fix,
+                                            neck_down_png(os.path.join(folder, "body_back.png"))),
                                   *_canvas_like(refs[0], BODY_AREA), seed)
                 stash_current(meta, folder, key)
                 p_out = os.path.join(folder, f"{key}.png")
@@ -1172,7 +1330,7 @@ class GhostAICharacterSheet:
             if key == HEAD_BACK:
                 used = REFS[HEAD_BACK]   # face front, profile left, profile right, body front (picture order)
                 refs = [ref(k) for k in used]
-                img = _render(model, clip, vae, refs, head_back_prompt(pr), *HEAD_BACK_SIZE, seed)
+                img = _render(model, clip, vae, refs, add_notes(head_back_prompt(pr), notes, fix), *HEAD_BACK_SIZE, seed)
                 stash_current(meta, folder, key)
                 _to_pil(img).save(os.path.join(folder, f"{key}.png"))
                 built[key] = {r: ids.get(r, "") for r in used}
@@ -1197,6 +1355,7 @@ class GhostAICharacterSheet:
                     refs.append(torch.flip(shape, dims=[2]))
                     print(f"[GhostAI] {LABELS[key]}: the outline of {LABELS[o]} added as a silhouette")
             prompt = neck_prompt(key, pr, hb, v) if headless else angle_prompt(key, pr, len(used), v)
+            prompt = add_notes(prompt, notes, fix, headless)
             img = _render(model, clip, vae, refs, prompt, w, hgt, seed)
             for _ in range(RETRIES if key in FACING and not headless else 0):  # turned the wrong way: new seed
                 got = facing(_to_pil(img))
@@ -1264,7 +1423,8 @@ class GhostAICharacterSheet:
 
 
 class GhostAIH3Models:
-    """Loads the MiniMax H3 Image model, text encoder and VAE as one bundle (one wire into GhostAI nodes)."""
+    """Loads the MiniMax H3 Image model, text encoder and VAE as one bundle (one wire into GhostAI nodes). Replaced by
+    ComfyUI's own loaders in the Character Sheet workflow (2026-12-22); kept so older saved workflows still load."""
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -1322,7 +1482,8 @@ def character_state(name):
                                        "v": _fv(os.path.join(d, VERSIONS, e["file"]))}}
                              for e in reversed(v) if os.path.exists(os.path.join(d, VERSIONS, e["file"]))]
                          for k, v in meta.get("versions", {}).items()},
-            "sources": meta.get("sources", {}), "hair_lock": meta.get("hair_lock", {}),
+            "sources": meta.get("sources", {}), "hair_lock": meta.get("hair_lock", {}), "notes": meta.get("notes", ""),
+            "worn": meta.get("worn", "") if AUTO_WORN else "",
             "captions": {k: t for k, t in read_captions(d).items() if k in files} if os.path.isdir(d) else {},
             "caption_trigger": caption_trigger(meta, name),
             "sheet": {"filename": "sheet.png", "subfolder": sub, "type": "output", "v": _fv(os.path.join(d, "sheet.png"))}
@@ -1378,6 +1539,19 @@ def register_slot(name, key):
         print(f"[GhostAI] sheet not rebuilt: {e}")
     return character_state(name)
 
+
+
+def save_notes(name, text):
+    """The notes box (details every angle keeps). Saved once the character has a folder; before that the panel sends
+    them with the first render."""
+    d = os.path.join(characters_dir(), safe_name(name))
+    p = os.path.join(d, "character.json")
+    if os.path.isdir(d):
+        meta = json.load(open(p)) if os.path.exists(p) else {}
+        meta["notes"] = _sentence(text)
+        meta.setdefault("name", safe_name(name))
+        json.dump(meta, open(p, "w"), indent=2)
+    return character_state(name)
 
 
 def _write_meta(d, meta, name):
@@ -1527,6 +1701,7 @@ try:
         return handler
 
     PromptServer.instance.routes.post("/ghostai/character_front")(_route(save_front, "name", "key", "ref"))
+    PromptServer.instance.routes.post("/ghostai/character_notes")(_route(save_notes, "name", "text"))
     PromptServer.instance.routes.post("/ghostai/character_caption")(_route(save_caption, "name", "key", "text"))
     PromptServer.instance.routes.post("/ghostai/character_rename")(_route(rename_character, "old", "new"))
     PromptServer.instance.routes.post("/ghostai/character_delete")(_route(delete_character, "name"))

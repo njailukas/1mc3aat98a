@@ -119,6 +119,22 @@ const CSS = String.raw`
 .gxcs .tophead .gx-sec{flex:1; margin:0}
 /* page tabs */
 .gxcs .ptabs{display:flex; gap:10px; padding:12px 18px 0}
+/* notes: details every angle keeps (glasses, a braid ...), next to the page tabs */
+.gxcs .notesbox{flex:1; min-width:0; display:flex; flex-direction:column; justify-content:center; gap:6px; height:52px; padding:0 14px;
+  border:1px solid var(--gx-line); border-radius:12px; background:rgba(var(--gx-w-rgb),.02); transition:border-color .25s, box-shadow .3s}
+.gxcs .notesbox:focus-within{border-color:var(--gx-line-3); box-shadow:var(--gx-glow-soft)}
+.gxcs .notesbox span{font:600 9.5px/1 var(--gx-sans); letter-spacing:.12em; text-transform:uppercase; color:var(--gx-faint)}
+.gxcs .notesbox > span{white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.gxcs .notesbox span em{font-style:normal; letter-spacing:.02em; text-transform:none; color:var(--gx-faint); opacity:.8}
+.gxcs .notesbox input, .gxcs .fixbox input{width:100%; min-width:0; border:none; outline:none; background:transparent; color:var(--gx-text); font:500 12.5px/1.2 var(--gx-sans); padding:0}
+.gxcs .notesbox input::placeholder, .gxcs .fixbox input::placeholder{color:var(--gx-faint); opacity:.75}
+.gxcs .notesbox.has span{color:var(--gx-ecto)}
+/* a fix for the next render of this angle only (big view) */
+.gxcs .fixbox{display:flex; align-items:center; gap:12px; height:40px; margin-top:12px; padding:0 14px; border:1px solid var(--gx-line); border-radius:9px;
+  background:rgba(var(--gx-w-rgb),.02); transition:border-color .25s, box-shadow .3s}
+.gxcs .fixbox:focus-within{border-color:var(--gx-line-3); box-shadow:var(--gx-glow-soft)}
+.gxcs .fixbox span{flex:none; font:600 9.5px/1 var(--gx-sans); letter-spacing:.12em; text-transform:uppercase; color:var(--gx-faint); white-space:nowrap}
+.gxcs .fixbox.has span{color:var(--gx-ecto)}
 .gxcs .ptab{appearance:none; cursor:pointer; display:flex; align-items:center; gap:11px; min-width:230px; height:52px; padding:0 18px 0 8px;
   border-radius:12px; border:1px solid var(--gx-line); background:rgba(var(--gx-w-rgb),.02); color:var(--gx-dim); text-align:left;
   transition:border-color .25s, background .25s, box-shadow .3s, color .25s}
@@ -372,7 +388,7 @@ async function upload(file, extra = {}) {
   const d = await r.json();
   return d.subfolder ? `${d.subfolder}/${d.name}` : d.name;
 }
-const emptyState = () => ({ files: {}, seeds: {}, kept: [], built_from: {}, ids: {}, canonical: {}, sheet: null, versions: {} });
+const emptyState = () => ({ files: {}, seeds: {}, kept: [], built_from: {}, ids: {}, canonical: {}, sheet: null, versions: {}, notes: "" });
 // renders started from a panel, per character. Switching tabs or workflows rebuilds the node (and its panel); this map
 // and ComfyUI's queue don't change, so a rebuilt panel picks the render back up.
 const ACTIVE = new Map();   // character name -> { key, seed, since }
@@ -643,7 +659,23 @@ function setup(node) {
   };
   const tabTree = tab("angles", "Angles", "The 360° sheet: face and body from every side");
   const tabExpr = tab("smile", "Expressions", "Smile, laugh, pout ...: the character's most common expressions");
-  const tabs = h("div", { class: "ptabs" }, tabTree, tabExpr);
+  // notes: the character's own details every angle and expression keeps (H3 sometimes leaves out glasses, a braid ...).
+  // Saved with the character; sent with every render.
+  const notesIn = h("input", { spellcheck: "false", maxlength: "600", placeholder: "e.g. round black glasses, long braid down the back, tattoo on the left forearm" });
+  const notesHint = h("em", {}, "· details every angle must show");
+  const notesBox = h("label", { class: "notesbox", title: "Details of this character that every angle and expression must keep. Write them the way you'd say them: glasses, a braid, a tattoo, a piercing ... Only add what the character really has: whatever you write here gets drawn." },
+    h("span", {}, "Always keep ", notesHint), notesIn);
+  const tabs = h("div", { class: "ptabs" }, tabTree, tabExpr, notesBox);
+  const notesText = () => notesIn.value.replace(/\s+/g, " ").trim();
+  for (const ev of ["keydown", "keyup", "keypress"]) notesIn.addEventListener(ev, (e) => { e.stopPropagation(); if (ev === "keydown" && e.key === "Enter") notesIn.blur(); });
+  notesIn.addEventListener("input", () => notesBox.classList.toggle("has", !!notesText()));
+  notesIn.addEventListener("change", async () => {
+    const n = safeName(W("name").value), t = notesText();
+    st.notes = t; savePlan(); notesBox.classList.toggle("has", !!t);
+    if (!isSaved(n)) return;   // a new character: the notes go along with its first render
+    try { const s = await post("/ghostai/character_notes", { name: n, text: t }); st.notes = s.notes; const c = chars.find((x) => x.name === n); if (c) c.notes = s.notes; }
+    catch (err) { note(`Notes not saved: ${err.message || err}`); }
+  });
   const btn = (ico, label, cls = "") => h("button", { type: "button", class: `gx-btn ${cls}`.trim() }, icon(ico), h("span", {}, label));
   // Generate all: one button group per page; while a batch runs it turns into the count and "Stop after this one"
   const batchBox = (buttons) => {
@@ -781,6 +813,13 @@ function setup(node) {
   const verMenu = h("div", { class: "cmpmenu vermenu" });
   const acts = h("div", { class: "acts" }, bCmp, bVer, bCaps, bDl, cmpMenu, verMenu);
   const bar = h("div", { class: "bigbar" }, bBack, bRender, bUp, trigBox, bCap);
+  // a fix for this angle's next render only, e.g. "she keeps her glasses on" (kept per angle until the panel reloads)
+  const FIX = new Map();   // "<character>|<angle>" -> text
+  const fixKey = () => `${safeName(W("name").value)}|${open}`;
+  const fixIn = h("input", { spellcheck: "false", maxlength: "600", placeholder: "Something off? Say what to fix in the next render, e.g. she wears her glasses / the braid hangs down the middle of the back" });
+  const fixBox = h("label", { class: "fixbox", title: "Added to the next render of this angle only, on top of the Always keep notes" }, h("span", {}, "Fix for this render"), fixIn);
+  for (const ev of ["keydown", "keyup", "keypress"]) fixIn.addEventListener(ev, (e) => { e.stopPropagation(); if (ev === "keydown" && e.key === "Enter") bRender.click(); });
+  fixIn.addEventListener("input", () => { const t = fixIn.value.trim(); if (t) FIX.set(fixKey(), fixIn.value); else FIX.delete(fixKey()); fixBox.classList.toggle("has", !!t); });
   bDl.addEventListener("click", () => {
     const src = open === "SHEET" ? (st.sheet ? viewUrl(st.sheet, version) : null) : open && fullOf(open);
     if (!src) return;
@@ -856,7 +895,7 @@ function setup(node) {
   const bigHint = h("div", { class: "bighint" }, "");
   const bigView = h("div", { class: "view" },
     h("div", { class: "bigtop" }, h("div", { class: "tt" }, bTitle, bSub), acts),
-    stage, bar, bigHint, bigPicker);
+    stage, fixBox, bar, bigHint, bigPicker);
   bBack.addEventListener("click", () => closeBig());
   bRender.addEventListener("click", () => {
     if (!open || !STEPS.includes(open) || !ready(open) || rendering) return;
@@ -882,7 +921,7 @@ function setup(node) {
     const id = String(node.id);
     if (!p?.output?.[id]) return note("Couldn't start: the Character Sheet node isn't in the workflow's run");
     const out = JSON.parse(JSON.stringify(p.output));
-    out[id].inputs.plan = JSON.stringify({ render: [], seeds: {}, kept: [...kept], hair_lock: lockOn(), captions: { trigger: t } });
+    out[id].inputs.plan = JSON.stringify({ render: [], seeds: {}, kept: [...kept], hair_lock: lockOn(), notes: notesText(), captions: { trigger: t } });
     captioning = { since: Date.now(), done: 0, total: capKeys().length };
     showCaps = true;
     refresh();
@@ -943,7 +982,7 @@ function setup(node) {
   function closeBig() { closeCmp(); open = null; compare = null; bigView.classList.remove("on"); (page === "expr" ? exprView : treeView).classList.add("on"); refresh(); requestAnimationFrame(() => { fitTiles(); drawRoots(); fitExpr(); }); }
 
   // ---------- actions
-  function savePlan(render = [], seeds = {}) { setW("plan", JSON.stringify({ render, seeds, kept: [...kept], hair_lock: lockOn() })); }
+  function savePlan(render = [], seeds = {}, fix = "") { setW("plan", JSON.stringify({ render, seeds, kept: [...kept], hair_lock: lockOn(), notes: notesText(), ...(fix ? { fix } : {}) })); }
   async function post(route, data) {
     const r = await api.fetchApi(route, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
     if (!r.ok) throw new Error(await r.text());
@@ -953,7 +992,7 @@ function setup(node) {
     if (rendering || root.classList.contains("busy") || !ready(k)) return;   // strictly one render at a time
     kept.delete(k);
     const seed = Math.floor(Math.random() * 2 ** 50);
-    savePlan([k], { [k]: seed });
+    savePlan([k], { [k]: seed }, (FIX.get(`${safeName(W("name").value)}|${k}`) || "").trim());
     setRendering(k);
     if (open) closeBig(); else refresh();   // back to the tree: the wave runs into the tile being rendered
     ACTIVE.set(safeName(W("name").value), { key: k, seed, since: Date.now() });
@@ -1000,7 +1039,7 @@ function setup(node) {
       for (let i = 0; i < keys.length; i++) {
         const k = keys[i], out = JSON.parse(JSON.stringify(p.output));
         out[id].inputs.plan = JSON.stringify({ render: [k], seeds: { [k]: Math.floor(Math.random() * 2 ** 50) },
-          kept: keep ? [...base, ...keys.slice(0, i + 1)] : base, keep, hair_lock: lockOn() });
+          kept: keep ? [...base, ...keys.slice(0, i + 1)] : base, keep, hair_lock: lockOn(), notes: notesText() });
         await api.queuePrompt(0, { output: out, workflow: p.workflow });
         queued++;
       }
@@ -1183,6 +1222,14 @@ function setup(node) {
   });
   function adopt(s) {
     st = { ...emptyState(), ...s };
+    // the notes box shows the character's saved notes (a new, unsaved character keeps what was typed for it)
+    const nm = safeName(W("name").value);
+    if (document.activeElement !== notesIn && (notesIn._for !== nm || isSaved(nm))) notesIn.value = s.notes || "";
+    notesIn._for = nm;
+    notesBox.classList.toggle("has", !!notesText());
+    // what the face front shows on the face and head (glasses, piercings, a braid ...): read once, kept in every angle
+    notesHint.textContent = s.worn ? `· kept from the face front: ${s.worn}` : "· details every angle must show";
+    notesHint.title = s.worn ? "Read from the face front and kept in every angle and expression on its own. Add anything else below." : "";
     kept = new Set(s.kept || []);
     version = Date.now();
     savePlan();
@@ -1287,6 +1334,10 @@ function setup(node) {
       rec.ovS.textContent = isUp ? stateText(k) : `${stateText(k)} · click to open`;
     }
 
+    const canFix = !!open && STEPS.includes(open);
+    fixBox.style.display = canFix ? "" : "none";
+    if (canFix && fixIn._for !== fixKey()) { fixIn._for = fixKey(); fixIn.value = FIX.get(fixKey()) || ""; fixBox.classList.toggle("has", !!fixIn.value.trim()); }
+    fixIn.disabled = !!rendering;
     if (open === "SHEET") {
       bTitle.textContent = "Character sheet"; bSub.textContent = "Your uploads and the rendered angles";
       emptyBox.style.display = st.sheet ? "none" : "";
@@ -1353,12 +1404,61 @@ function setup(node) {
   node.setSize([Math.max(PANEL_W, node.size[0]), node.computeSize()[1]]);
 }
 
+// The models come from ComfyUI's own loader nodes in the MODELS group (2026-12-22, "all the models visible so people
+// can change them"): Load Diffusion Model -> model, Load CLIP -> clip, Load VAE -> vae, and a second Load CLIP (the 27B
+// Photo reader) -> reader. The old one-box loader input ("models") is only shown while something is wired into it.
+const SHEET_PE = "qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors";
+function dropLegacySlot(node) {
+  const i = node.inputs?.findIndex((s) => s.name === "models") ?? -1;
+  if (i >= 0 && node.inputs[i].link == null) node.removeInput(i);
+}
+// A workflow saved before that (one-box "H3 models" loader) gets the four loaders instead, once, with the same files.
+function upgradeLoaders(node) {
+  const g = node.graph, LG = window.LiteGraph;
+  const slot = (n) => node.inputs?.findIndex((s) => s.name === n) ?? -1;
+  if (!g || !LG || node.properties?.gx_loaders || slot("model") < 0) return;
+  node.properties = node.properties || {};
+  node.properties.gx_loaders = 1;
+  const mi = slot("models");
+  const old = mi >= 0 && node.inputs[mi].link != null ? node.getInputNode(mi) : null;
+  if (!old || old.type !== "GhostAIH3Models" || node.inputs[slot("model")].link != null) return dropLegacySlot(node);
+  const v = (k, d) => old.widgets?.[k]?.value || d;
+  const spec = [
+    ["UNETLoader", "H3 model", [v(0, "minimax_h3_image_pruned_int8_convrot.safetensors"), "default"], "model"],
+    ["CLIPLoader", "Text encoder", [v(1, "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"), "minimax", "default"], "clip"],
+    ["VAELoader", "VAE", [v(2, "minimax_h3_image_vae_fp16.safetensors")], "vae"],
+    ["CLIPLoader", "Photo reader · reads what is worn on the face, writes the captions", [SHEET_PE, "minimax", "default"], "reader"],
+  ];
+  const [x, y0] = old.pos, w = Math.max(old.size[0], 560);
+  let y = y0;
+  g.remove(old);
+  for (const [type, title, vals, input] of spec) {
+    const n = LG.createNode(type);
+    if (!n) continue;
+    n.title = title;
+    g.add(n);
+    n.pos = [x, y];
+    vals.forEach((val, k) => { if (n.widgets?.[k]) n.widgets[k].value = val; });
+    n.size = [w, n.computeSize()[1]];
+    n.connect(0, node, slot(input));
+    y += n.size[1] + 40;
+  }
+  dropLegacySlot(node);
+  // the boxes (groups) around the loaders grow to take them in
+  for (const gr of g._groups || []) {
+    const b = gr._bounding || gr.bounding;
+    if (b && x >= b[0] && x < b[0] + b[2] && y0 - 40 >= b[1] && y0 - 40 < b[1] + b[3] && b[1] + b[3] < y) b[3] = y - b[1];
+  }
+  g.setDirtyCanvas?.(true, true);
+  console.log("[GhostAI] Character Sheet: the H3 models loader is now ComfyUI's own loaders (Load Diffusion Model, Load CLIP, Load VAE)");
+}
+
 app.registerExtension({
   name: "GhostAI.CharacterSheet",
   async beforeRegisterNodeDef(nodeType, nodeData) {
     if (nodeData.name !== "GhostAICharacterSheet") return;
     const created = nodeType.prototype.onNodeCreated;
-    nodeType.prototype.onNodeCreated = function () { const r = created?.apply(this, arguments); setup(this); noDefaultPreview(this); return r; };
+    nodeType.prototype.onNodeCreated = function () { const r = created?.apply(this, arguments); dropLegacySlot(this); setup(this); noDefaultPreview(this); return r; };
     const executed = nodeType.prototype.onExecuted;
     nodeType.prototype.onExecuted = function (msg) {
       const r = executed?.apply(this, arguments);
@@ -1368,7 +1468,7 @@ app.registerExtension({
     const configured = nodeType.prototype.onConfigure;
     nodeType.prototype.onConfigure = function () {
       const r = configured?.apply(this, arguments);
-      setTimeout(() => { this.setSize([Math.max(PANEL_W, this.size[0]), this.computeSize()[1]]); this._gxRefresh?.(); }, 0);
+      setTimeout(() => { upgradeLoaders(this); this.setSize([Math.max(PANEL_W, this.size[0]), this.computeSize()[1]]); this._gxRefresh?.(); }, 0);
       return r;
     };
   },

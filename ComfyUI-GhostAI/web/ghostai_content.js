@@ -78,7 +78,7 @@ const CSS = String.raw`
 .gxct .nameIn{width:240px; height:34px; background:rgba(var(--gx-w-rgb),.02); border:1px solid var(--gx-line); border-radius:9px; color:var(--gx-ecto);
   font:600 14px/1 var(--gx-sans); padding:0 11px; outline:none; transition:border-color .25s, box-shadow .3s}
 .gxct .nameIn:focus{border-color:var(--gx-line-3); box-shadow:var(--gx-glow-soft)}
-.gxct .path{font:500 10px/1.3 var(--gx-sans); color:var(--gx-faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:360px}
+.gxct .path{font:500 10px/1.3 var(--gx-sans); color:var(--gx-faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:640px}
 .gxct .path.warn{color:#ffb4a8}
 .gxct .main{flex:1; display:flex; flex-direction:column; gap:16px; padding:14px 18px 18px; min-height:0}
 /* menus */
@@ -464,13 +464,23 @@ function setup(node) {
   const dsBox = h("div", { class: "ds" });
   const autoSw = toggle(autoOn(), (v) => { node.properties.gx_auto = v; refresh(); });
   const trigIn = quiet(h("input", { class: "inp", spellcheck: "false", title: "The word your LoRA is trained on: every caption starts with it" }));
-  trigIn.addEventListener("change", () => { node.properties.gx_trigger = cleanTrigger(trigIn.value); refresh(); });
+  // a typed trigger word belongs to the character it was typed for (gx_trigger_for): switching character goes to that
+  // character's own (its dataset's saved one, else the suggestion), never the last one's (2026-12-22)
+  trigIn.addEventListener("change", () => {
+    node.properties.gx_trigger = cleanTrigger(trigIn.value); node.properties.gx_trigger_for = curName(); refresh();
+  });
   const dsCount = h("span", {}, "");
   const dsHint = h("div", { class: "dshint" }, "");
   dsBox.append(
     h("div", { class: "dsrow" }, h("b", {}, "Add new images to the dataset"), autoSw.el),
     h("div", { class: "trig" }, h("span", {}, "Trigger word"), trigIn));
-  const trigger = () => cleanTrigger(node.properties.gx_trigger) || dsInfo?.trigger || defaultTrigger(curName());
+  const typedTrigger = () => {
+    const t = cleanTrigger(node.properties.gx_trigger);
+    if (!t) return "";
+    if (node.properties.gx_trigger_for == null && curName()) node.properties.gx_trigger_for = curName();   // saved before: it was this character's
+    return node.properties.gx_trigger_for === curName() ? t : "";
+  };
+  const trigger = () => typedTrigger() || dsInfo?.trigger || defaultTrigger(curName());
   // what the node gets: captions always, the trigger word, and the switch (the Gallery reads it)
   const dsTag = (batchId = "") => JSON.stringify({ ...(batchId ? { batch: batchId } : {}), captions: true, trigger: trigger(), auto: autoOn() });
   async function loadDataset() {
@@ -478,8 +488,10 @@ function setup(node) {
     if (!n) { dsInfo = null; return refresh(); }
     try {
       const r = await api.fetchApi(`/ghostai/dataset?name=${encodeURIComponent(n)}`, { cache: "no-store" });
-      dsInfo = r.ok ? await r.json() : null;
-    } catch { dsInfo = null; }
+      const d = r.ok ? await r.json() : null;
+      if (n !== curName()) return;   // switched character meanwhile: that one's own load sets it
+      dsInfo = d;
+    } catch { if (n === curName()) dsInfo = null; }
     refresh();
   }
   const aboutText = h("div", { class: "about" },
@@ -505,12 +517,15 @@ function setup(node) {
   // ---------- characters
   async function refreshList() { try { chars = await (await api.fetchApi("/ghostai/characters", { cache: "no-store" })).json(); } catch { chars = []; } }
   function useCharacter(c) {   // c: an entry of /ghostai/characters (or a new, empty one)
+    const switched = c.name !== curName();
     cur = c;
+    if (switched) dsInfo = null;   // the last character's dataset (and its trigger word) never carries over
     const angles = {};
     for (const [k, f] of Object.entries(c.files || {}))
       if (LABEL[k] || (EXPR_LABEL[k] && (c.kept || []).includes(k))) angles[k] = `${f.subfolder}/${f.filename} [output]`;
     setW("character", JSON.stringify({ name: c.name, angles }));
     refresh();
+    if (switched) loadDataset();
     // the Gallery shows only this character's images
     for (const g of app.graph?._nodes || []) if (g.type === "GhostAIGallery") g._gxRefreshHistory?.();
   }
@@ -665,7 +680,7 @@ function setup(node) {
     try { p = await app.graphToPrompt(); } catch (err) { return note(`Couldn't start: ${err.message || err}`); }
     const nid = String(node.id);
     if (!p?.output?.[nid]) return note("Couldn't start: this node isn't part of the workflow's run.");
-    node.properties.gx_trigger = trigger(); trigIn.value = trigger();
+    node.properties.gx_trigger = trigger(); node.properties.gx_trigger_for = curName(); trigIn.value = trigger();
     const id = `b${Date.now().toString(36)}`;
     // only this node and its Gallery (an Upscaler in the same workflow doesn't run with every photo)
     const gals = app.graph._nodes.filter((n) => n.type === "GhostAIGallery").map((n) => n.id);
@@ -734,7 +749,10 @@ function setup(node) {
   function refresh() {
     const n = curName(), a = angles(), v = cur?.updated || "";
     if (document.activeElement !== nameIn) nameIn.value = n;
-    path.textContent = noteText || (!n ? "" : isSaved(n) ? `Saved in output/characters/${n}/` : "New · saved once you upload an angle");
+    // what the Character Sheet keeps (read from the face front + its Always keep notes): kept in every photo here too
+    const keeps = [cur?.worn, cur?.notes].filter((x) => x && x.trim()).join("; ");
+    path.textContent = noteText || (!n ? "" : isSaved(n) ? `Saved in output/characters/${n}/${keeps ? ` · Always keeps: ${keeps}` : ""}` : "New · saved once you upload an angle");
+    path.title = keeps ? `Kept in every photo, from the Character Sheet: ${keeps}` : "";
     path.classList.toggle("warn", !!noteText);
     const have = ALL.filter((k) => a[k]);
     count.replaceChildren(h("b", {}, String(have.length)), ` of ${ALL.length} angles`);
@@ -826,7 +844,7 @@ app.registerExtension({
         OLD_WIDGETS.forEach((n, i) => { const w = this.widgets?.find((x) => x.name === n); if (w && i < v.length && v[i] !== undefined) w.value = v[i]; });
       const ds = this.widgets?.find((x) => x.name === "dataset");
       if (ds && typeof ds.value === "string" && !ds.value.startsWith("{")) ds.value = "";
-      setTimeout(() => { upgradeModels(this); this._gxRefresh?.(); this._gxFit?.(); }, 0);
+      setTimeout(() => { upgradeModels(this); addReader(this); this._gxRefresh?.(); this._gxFit?.(); }, 0);
       return r;
     };
   },
@@ -871,12 +889,40 @@ function upgradeModels(node) {
   console.log("[GhostAI] Content Generator: updated to the visible model loaders");
 }
 
-// The workflow's model loaders (ComfyUI's own nodes, marked gx_tidy in the workflow): only the setting that matters
-// shows (the model file, the LoRA strength, the seed); the rest keeps its value, hidden.
-const TIDY = { UNETLoader: ["weight_dtype"], CLIPLoader: ["type", "device"] };
-function tidy(node) {
-  if (!node.properties?.gx_tidy) return;
-  for (const n of TIDY[node.comfyClass || node.type] || []) hideWidget(node.widgets?.find((w) => w.name === n));
-  requestAnimationFrame(() => node.setSize([node.size[0], node.computeSize()[1]]));
+// The photo reader (2026-12-22, "can I swap the Qwen 27B or is it hardcoded?"): the model that reads each photo and
+// writes the captions is a visible Load CLIP node wired into the node's "reader" input. A workflow saved before that has
+// no such node (the model was the hidden prompt_enhancer setting, which still works): it gets the loader once, under the
+// other loaders, set to the model it used. Someone who removes it later keeps it removed (gx_reader is saved).
+function addReader(node) {
+  const g = node.graph, LG = window.LiteGraph;
+  if (!g || !LG || node.properties?.gx_reader) return;
+  const i = node.inputs?.findIndex((s) => s.name === "reader") ?? -1;
+  if (i < 0) return;
+  node.properties = node.properties || {};
+  node.properties.gx_reader = 1;
+  if (node.inputs[i].link != null) return;
+  const loaders = g._nodes.filter((n) => ["UNETLoader", "LoraLoaderModelOnly", "CLIPLoader", "VAELoader", "RandomNoise"].includes(n.type));
+  const x = loaders.length ? Math.min(...loaders.map((n) => n.pos[0])) : node.pos[0] - 612;
+  const y = loaders.length ? Math.max(...loaders.map((n) => n.pos[1] + n.size[1])) + 50 : node.pos[1] + 1500;
+  const pe = node.widgets?.find((w) => w.name === "prompt_enhancer")?.value || "qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors";
+  const r = LG.createNode("CLIPLoader");
+  if (!r) return;
+  r.title = "Photo reader · reads the photos, writes the captions";
+  g.add(r);
+  r.pos = [x, y];
+  r.size = [560, r.size[1]];
+  [pe, "minimax", "default"].forEach((v, k) => { if (r.widgets?.[k]) r.widgets[k].value = v; });
+  r.connect(0, node, i);
+  // the boxes (groups) around the loaders grow to take it in
+  const bottom = y + r.size[1] + 24;
+  for (const gr of g._groups || []) {
+    const b = gr._bounding || gr.bounding;
+    if (b && x >= b[0] && x < b[0] + b[2] && y - 80 >= b[1] && y - 80 < b[1] + b[3] && b[1] + b[3] < bottom) b[3] = bottom - b[1];
+  }
+  g.setDirtyCanvas?.(true, true);
+  console.log("[GhostAI] Content Generator: added the Photo reader loader");
 }
-app.registerExtension({ name: "GhostAI.TidyLoaders", loadedGraphNode: tidy });
+
+// (2026-12-22) The loaders' other settings (weight dtype, CLIP type, device) used to be hidden on loaders marked gx_tidy;
+// every setting now shows, so people can see and change all of it.
+

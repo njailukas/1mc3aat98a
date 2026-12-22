@@ -5,9 +5,10 @@ Turns one character into a **reference sheet**: 14 angles (face and body from ev
 ### Quick start
 1. **Characters ▾** (top left) → **New character**, and type a name next to it (or let it name itself, see below).
 2. Click the two tiles at the top: upload the **Face front** (a front headshot, e.g. from *Ghost H3 Face Builder*) and the **Body front** (a front full-body shot, e.g. from *Ghost H3 Body Builder*).
-3. Press **Generate all**: every angle renders one after another, or click any **glowing tile** to render just that one.
-4. Open an angle to check it: don't like it? **Regenerate** it until you do. Every render is used as soon as it's done, there's nothing to confirm.
-5. Switch to the **Expressions** page and do the same for the expressions.
+3. Glasses, a braid or piercings in the face front are kept in every angle on their own (see *Always keep*). Anything else (a tattoo, a detail it keeps dropping)? Write it in **Always keep** (next to the page tabs), e.g. *small tattoo on the left wrist*.
+4. Press **Generate all**: every angle renders one after another, or click any **glowing tile** to render just that one.
+5. Open an angle to check it: don't like it? **Regenerate** it until you do. Every render is used as soon as it's done, there's nothing to confirm.
+6. Switch to the **Expressions** page and do the same for the expressions.
 
 The sheet is saved as soon as you upload the first front. *Ghost H3 Content Generator* then uses the angles and expressions to keep your character the same in every photo.
 
@@ -25,6 +26,14 @@ Every angle faces inward: the *right* angles sit on the left of the tree and the
 
 **Hair lock** (on by default, the switch under the face front): H3 redraws the whole picture for an expression and now and then restyles the hair on the way. With the hair lock, only the **face** (from just above the eyebrows down to the chin) is taken from the render and put onto the face front's own hair, hairline, ears, neck and backdrop, so the hairstyle can't change. If the head in a render is held too differently from the face front (a laugh with the head thrown back), the lock steps aside for that one and the render is kept as it is; the expression's big view says so. Switch it off to get the whole render.
 
+### Always keep
+H3 sometimes leaves out things that make your character who they are: glasses vanish in a profile, a braid comes out as loose hair from behind.
+- **On its own:** with the first render, the face front is read once (by the 27B prompt enhancer, about a minute and a half) for what's worn on the face and head (glasses, earrings, piercings, a hat, hair clips) and how the hair is tied if it is (a braid, a ponytail, a bun). That shows next to **Always keep** as *kept from the face front: …* and goes into every angle and expression. Loose hair and a bare face give nothing, and nothing is added. A new face front is read again.
+- **Your own details:** write anything else in **Always keep** (next to the page tabs), the way you'd say them: *round black glasses, one long thick braid, small silver nose ring*. They go into every angle and expression of this character, from the next render on, and are saved with the character.
+- Only write what the character really has: H3 draws whatever is named.
+- The body angles are cut below the chin, so glasses or earrings in the notes don't bring a head back there; a braid or a tattoo shows where it is in frame.
+- Already rendered angles don't change: regenerate the ones that are missing a detail.
+
 ### Generate all
 - **Angles page:** **Generate all faces** renders the blank face angles (profiles, 3/4s, back of head); **Generate all** renders every blank angle, faces first, then bodies. Each one is used as soon as it's done, so the next one can be built from it. Regenerate any you don't like afterwards.
 - **Expressions page:** **Generate all** renders every blank expression. Regenerate any you don't like.
@@ -34,6 +43,7 @@ Every angle faces inward: the *right* angles sit on the left of the tree and the
 ### Working with one angle
 Click an angle to open it big:
 - **Render / Regenerate**, **Upload image** (use your own image for this angle), **Download**.
+- **Fix for this render** (above the buttons): something still off? Say what to fix, e.g. *she wears her glasses* or *the braid hangs down the middle of the back*, and press Regenerate (or Enter). It's added to the next render of this angle only, on top of **Always keep**.
 - **Compare**: pick any other image or an earlier version of this angle, then drag the slider.
 - **Versions ▾**: nothing is ever overwritten. Every earlier image of the angle is listed there; click one to use it again, or the bin icon (click twice) to delete it.
 
@@ -61,6 +71,8 @@ In **View sheet**, type your **Trigger word** (e.g. *M1ra*; it's filled in from 
 The **GhostAI Workflow** card (top left) shows the workflow's name (click to rename) and a **Theme** button: *Ghost*, *Dune*, *Amethyst*, *Ocean* or *Moss*. A theme recolours every panel, node and group, and is saved with the workflow.
 
 ### Setup
+**The models (MODELS, left, under the read-me)** are ComfyUI's own loader nodes, so you can see and change them: **H3 model** (Load Diffusion Model; a LoRA loader can go between it and the sheet), **Text encoder** (Load CLIP, type *minimax*), **VAE** (Load VAE), and the **Photo reader** (Load CLIP, the 27B prompt enhancer): it reads what the character wears on the face and how the hair is tied from the face front, once per character, and writes the captions. It is only loaded when one of those is needed. Workflows saved with the older one-box *H3 models* loader get these four loaders on load, set to the same files.
+
 **On RunPod:** deploy the Ghost AI template from the RunPod link you received. ComfyUI, this node pack, the workflows and every model below are installed for you on the first start. The rest of this section is for installing it yourself.
 
 **ComfyUI v0.46.4** (tested; v0.49.0 works too for the 27B prompt enhancer the other workflows use; skip v0.47.0, it breaks that enhancer), a **24 GB GPU**, 64 GB+ RAM, and the custom node pack **ComfyUI-GhostAI** (copy it into `ComfyUI/custom_nodes/` and restart ComfyUI). The pack needs a few Python packages (`pip install -r ComfyUI-GhostAI/requirements.txt`: OpenCV, MediaPipe, Ultralytics, scikit-image) and the face detector `face_yolov8m.pt` ([Bingsu/adetailer](https://huggingface.co/Bingsu/adetailer/resolve/main/face_yolov8m.pt)) in `models/ultralytics/bbox/`.
@@ -70,7 +82,7 @@ The **GhostAI Workflow** card (top left) shows the workflow's name (click to ren
 | [minimax_h3_image_pruned_int8_convrot.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors) | `models/diffusion_models` | 21 GB |
 | [qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors) | `models/text_encoders` | 15.7 GB |
 | [minimax_h3_image_vae_fp16.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/vae/minimax_h3_image_vae_fp16.safetensors) | `models/vae` | 1.2 GB |
-| [qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/text_encoders/qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors) (only for captions) | `models/text_encoders` | 17.3 GB |
+| [qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/text_encoders/qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors) (Photo reader: what is worn on the face, and captions) | `models/text_encoders` | 17.3 GB |
 
 ### License
 [MiniMax H3 Image Community License](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image/blob/main/LICENSE). Adults only; use only AI-generated characters.

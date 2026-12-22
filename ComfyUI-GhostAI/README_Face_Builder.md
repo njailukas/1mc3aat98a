@@ -31,6 +31,8 @@ A front-facing headshot on a plain light-grey backdrop in soft daylight that loo
 - Front-facing, evenly lit photos work best.
 - Use only photos you have the rights and consent for. One real person's face on its own gives a close likeness of that person.
 
+**Models:** the loader nodes sit in the **MODELS** group at the bottom left (model, text encoder, VAE, prompt enhancer). Pick another file in a loader to use a different version of a model.
+
 ### Theme
 The **GhostAI Workflow** card (top left) shows the workflow's name (click to rename) and a **Theme** button: *Ghost*, *Dune*, *Amethyst*, *Ocean* or *Moss*. A theme recolours every panel, node and group, and is saved with the workflow.
 

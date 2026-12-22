@@ -154,7 +154,7 @@ def who_line(char_nums, labels):
             "brightness, same colour), never the even, bright, front-facing light of the reference shots.")
 
 
-def recreate_prompt(d, char_nums, labels, notes, hair="", marks="", light_num=None, figure=False, head=""):
+def recreate_prompt(d, char_nums, labels, notes, hair="", marks="", light_num=None, figure=False, head="", keep=""):
     """The H3 prompt: who (reference shots), then the photo read section by section, the note, the character's own hair
     and marks, and the photo as a light / pose guide (<Picture light_num>)."""
     d = {k: no_tattoos(v) for k, v in dict(d).items()}
@@ -174,6 +174,9 @@ def recreate_prompt(d, char_nums, labels, notes, hair="", marks="", light_num=No
     if hair:
         s.append(f"Their hair is their own, as in the reference shots: {hair.rstrip('.')}; not the hair of the person in "
                  "the original photo, whatever the pose does with it.")
+    if keep:  # what the Character Sheet keeps (glasses, piercings, tied hair, Always keep notes): part of who they are
+        s.append(f"They always have, exactly as in the reference shots and in the same place: {keep.rstrip('.')}. This is "
+                 "part of who they are, not part of the clothes, and it stays on in this photo too.")
     if marks:
         s.append(f"Their skin is exactly as in the reference shots, with every mark in the same place: {marks.rstrip('.')}. "
                  "These marks are part of who they are and stay clearly visible in any light; they are not makeup.")

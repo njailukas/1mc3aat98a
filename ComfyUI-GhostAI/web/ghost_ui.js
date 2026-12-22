@@ -359,18 +359,27 @@ export function dismissable(isOpen, inside, close) {
 }
 
 /** Hide a LiteGraph widget but keep it serialized. */
-// The character's name from a file the suite saved ("Mia Front 5.png", "ghostai_edit_Mia Body Front.png" -> "Mia"),
-// or a plain name ("Leo.png"); camera / generated names give "". Shared by the Body Builder and the Character Sheet.
-// Must match name_from_file in ghostai_body.py.
+// The character's name from the face file's name, or "" when it has none: "Mia Front 5.png", "Mia Body Front.png",
+// "ghostai_edit_Mia Front (1).png", "Mia_00001_.png", "Mia_real_00001_.png", "Leo.png" -> the name; camera / generated
+// names (IMG_2041, ComfyUI_00001_, ghostai_headshot_00001_, hashes) -> "". Shared by the Body Builder and the
+// Character Sheet. Must match name_from_file (and GENERIC) in ghostai_body.py.
+const GENERIC = new Set(["comfyui", "img", "image", "photo", "picture", "pic", "screenshot", "untitled", "download", "dsc", "dscn",
+  "pxl", "mvimg", "gopr", "face", "body", "front", "headshot", "portrait", "selfie", "character", "new character", "ghostai"]);
+export const DEFAULT_NAME = "Character"; // no name in the file: saved as "Character Body Front.png"
 export function nameFromFile(fn) {
   if (!fn || fn === "none") return "";
-  let b = String(fn).split(/[\\/]/).pop().replace(/\.[^.]+$/, "");
+  let b = String(fn).replace(/\\/g, "/").split("/").pop().replace(/\.[^.]*$/, "").trim();
   while (/^ghostai_edit_/i.test(b)) b = b.slice(13);
-  b = b.replace(/\s*\(\d+\)$/, "").trim().replace(/\s+\d+$/, "").trim();
+  b = b.replace(/\s*\(\d+\)$/, "").trim();
+  const counted = /_\d{5}_?$/.test(b);
+  b = b.replace(/_\d{5}_?$/, "").replace(/_real$/i, "").replace(/\s+\d+$/, "").trim();
   const m = b.match(/^(.*?)\s+(?:body\s+)?front$/i);
-  if (m) b = m[1].trim();
-  if (!b || !/^\p{L}+(?:[ .'\-]\p{L}+)*$/u.test(b)) return "";
-  return b.replace(/[\\/:*?"<>|]+/g, "").trim().replace(/\s+/g, " ").slice(0, 80);
+  let ok;
+  if (m) { b = m[1].trim(); ok = /\p{L}/u.test(b); }
+  else if (counted) ok = /^[\p{L}\p{N}]+(?:[ \-][\p{L}\p{N}]+)*$/u.test(b) && /\p{L}/u.test(b);
+  else ok = /^\p{L}+(?:[ .'\-]\p{L}+)*$/u.test(b);
+  if (!ok || GENERIC.has(b.toLowerCase())) return "";
+  return b.replace(/[\\/:*?"<>|\x00-\x1f]+/g, "").trim().replace(/\s+/g, " ").slice(0, 80);
 }
 // GhostAI panels show their own images. Their files also go to ComfyUI's Assets panel (the node's "images" output),
 // which would make ComfyUI draw its default preview under the panel: this switches that preview off for one node.

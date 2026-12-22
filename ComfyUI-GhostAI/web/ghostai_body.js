@@ -1,11 +1,12 @@
-// GhostAI Body Builder panel (women + men). Two modes:
+// GhostAI Body Builder panel (women + men). Three tabs:
 //   Create: character face + body parts picked on a live, morphing body outline -> full-body studio shot.
 //   Edit:   a finished image + a change written in plain words -> the same image, only that change.
+// Create saves "<name> Body Front.png", the name always from the face file's name.
 // Same Ghost UI design system as the Face Builder; every value lives in the node's hidden widgets.
 // Option values must match BODY in ghostai_body.py.
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { injectGhostTheme, h, ghostIcon, ghostPanel, sectionHead, segmented, ghostButton, hideWidget, ghostNodeChrome, dismissable, nameFromFile } from "./ghost_ui.js";
+import { injectGhostTheme, h, ghostIcon, ghostPanel, sectionHead, segmented, ghostButton, hideWidget, ghostNodeChrome, dismissable, nameFromFile, DEFAULT_NAME } from "./ghost_ui.js";
 
 const NONE = "none";
 const PANEL_W = 1060, PANEL_H = 680;
@@ -13,12 +14,13 @@ const ASPECTS = ["9:16", "3:4"];
 const GENS = ["1", "2", "3", "4"];
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 // small line icons (currentColor) for the header switches and the Run button
-// nameFromFile (ghost_ui.js): the character's name from a file the suite saved. Must match name_from_file in ghostai_body.py.
+// nameFromFile (ghost_ui.js): the character's name from the face file's name. Must match name_from_file in ghostai_body.py.
 const ICONS = {
   woman: '<circle cx="12" cy="9" r="5"/><path d="M12 14v7M9 18h6"/>',
   man: '<circle cx="10" cy="14" r="5"/><path d="M13.6 10.4 20 4M15 4h5v5"/>',
   create: '<path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9z"/><path d="M18.5 16.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>',
   edit: '<path d="M14.5 5.5l4 4L8 20H4v-4z"/><path d="M12.5 7.5l4 4"/>',
+  copy: '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.2"/><path d="M15.5 8.5V6.2A2.2 2.2 0 0 0 13.3 4H6.2A2.2 2.2 0 0 0 4 6.2v7.1a2.2 2.2 0 0 0 2.2 2.2h2.3"/>',
   run: '<path d="M8 5.5v13l10-6.5z"/>',
   user: '<circle cx="12" cy="8.5" r="3.6"/><path d="M5 20c.8-3.6 3.6-5.6 7-5.6s6.2 2 7 5.6"/>',
   take: '<path d="M19 12H5.5"/><path d="M11 6.5L5.5 12l5.5 5.5"/>',
@@ -34,7 +36,7 @@ const icon = (k) => {
 const PARTS = {
   woman: [
     { k: "height", label: "Height", side: "L", opts: ["petite", "average", "tall", "very tall"], cm: { petite: "~155 cm", average: "~168 cm", tall: "~178 cm", "very tall": "~185 cm" } },
-    { k: "build", label: "Build", side: "L", opts: ["slim", "athletic", "fit-curvy", "curvy", "full"] },
+    { k: "build", label: "Build", side: "L", opts: ["slim", "athletic", "fit-curvy", "curvy", "full", "plus-size"] },
     { k: "bust", label: "Bust", side: "R", opts: ["small", "medium", "large", "very large"] },
     { k: "waist", label: "Waist", side: "L", opts: ["very small", "small", "natural"] },
     { k: "stomach", label: "Stomach", side: "R", opts: ["toned", "flat", "soft"] },
@@ -72,7 +74,7 @@ const MODS = {
     height: { petite: { k: 0.9 }, average: { k: 0.96 }, tall: { k: 1.02 }, "very tall": { k: 1.07 } },
     build: { slim: mul(0.9), athletic: add({ sh: 1, shE: 1.5, waist: -0.5, tt: 1, tm: 1, cf: 0.5, arm: 0.3 }),
       "fit-curvy": add({ bust: 2, waist: -2, hip: 3, hh: 2, tt: 2.5, tm: 2, cf: 0.5 }), curvy: add({ bust: 3, waist: -1, hip: 4, hh: 3, tt: 3, tm: 3 }),
-      full: both(mul(1.12), add({ waist: 5, ub: 3, hh: 2 })) },
+      full: both(mul(1.12), add({ waist: 5, ub: 3, hh: 2 })), "plus-size": both(mul(1.24), add({ waist: 9, ub: 6, hh: 4, hip: 2 })) },
     bust: { small: add({ bust: -2.5 }), medium: add({}), large: add({ bust: 2.5 }), "very large": add({ bust: 5 }) },
     waist: { "very small": add({ waist: -3.5 }), small: add({ waist: -1.5 }), natural: add({ waist: 1.5 }) },
     stomach: { toned: add({}), flat: add({}), soft: add({ waist: 1 }) },
@@ -205,20 +207,14 @@ function buildFigure(sex, picks) {
 
 // ---------- styles
 const CSS = String.raw`
-.gxbb .modeseg{width:196px} .gxbb .sexseg{width:184px}
+.gxbb .modeseg{width:282px} .gxbb .sexseg{width:184px}
 .gxbb .gx-head{gap:12px}
-.gxbb .namebox{display:flex; flex-direction:column; align-items:flex-start; gap:5px}
-.gxbb .namebox .nlab{padding-left:2px; font:600 9px/1 var(--gx-sans); letter-spacing:.16em; text-transform:uppercase; color:var(--gx-dim)}
-.gxbb .namefield{position:relative; display:flex; align-items:center}
-.gxbb .namefield .ico{position:absolute; left:11px; width:15px; height:15px; color:var(--gx-ecto); opacity:.85; pointer-events:none}
-.gxbb .nameIn{width:230px; height:38px; padding:0 11px 0 34px; border-radius:9px; outline:none; color:var(--gx-ecto); font:600 15px/1 var(--gx-sans); letter-spacing:.01em;
-  background:rgba(var(--gx-acc-rgb),.05); border:1px solid var(--gx-line-3); box-shadow:0 0 0 1px rgba(var(--gx-acc-rgb),.06), 0 0 16px rgba(var(--gx-acc2-rgb),.12); transition:border-color .25s, box-shadow .3s}
-.gxbb .nameIn::placeholder{color:var(--gx-dim); font-weight:500}
-.gxbb .nameIn:focus{border-color:var(--gx-ecto); box-shadow:var(--gx-glow)}
-.gxbb .namebox.noname .nameIn{animation:gxbb-namepulse 2.4s ease-in-out infinite}
-@keyframes gxbb-namepulse{0%,100%{box-shadow:0 0 0 1px rgba(var(--gx-acc-rgb),.06), 0 0 10px rgba(var(--gx-acc2-rgb),.08)}50%{box-shadow:0 0 0 1px rgba(var(--gx-acc-rgb),.22), 0 0 22px rgba(var(--gx-glow-rgb),.35)}}
-@media (prefers-reduced-motion: reduce){.gxbb .namebox.noname .nameIn{animation:none}}
-.gxbb .fname{font:500 10px/1.3 var(--gx-sans); color:var(--gx-faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:200px; align-self:flex-end; padding-bottom:12px}
+.gxbb .savebox{display:flex; flex-direction:column; align-items:flex-start; gap:6px; min-width:0}
+.gxbb .savebox .nlab{padding-left:1px; font:600 9px/1 var(--gx-sans); letter-spacing:.16em; text-transform:uppercase; color:var(--gx-dim)}
+.gxbb .savebox .sv{display:flex; align-items:center; gap:8px; max-width:330px; font:600 14px/1.2 var(--gx-sans); color:var(--gx-ecto); letter-spacing:.01em}
+.gxbb .savebox .sv .ico{width:15px; height:15px; opacity:.85}
+.gxbb .savebox .sv b{font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.gxbb .savebox .sv i{font:500 10.5px/1 var(--gx-sans); font-style:normal; color:var(--gx-faint); white-space:nowrap}
 .gxbb .gx-head .gx-seg button{display:flex; align-items:center; justify-content:center; gap:7px}
 .gxbb .ico{display:inline-block; flex:none; width:13px; height:13px; opacity:.7; transition:opacity .25s}
 .gxbb .gx-head .gx-seg button.on .ico{opacity:.9}
@@ -232,6 +228,9 @@ const CSS = String.raw`
 @keyframes gxbb-blink{50%{opacity:.25}}
 .gxbb .view{flex:1; display:none; grid-template-columns:214px 1fr 276px; gap:20px; padding:16px 18px 18px; min-height:0}
 .gxbb .view.on{display:grid; animation:gxbb-in .35s var(--gx-ease)}
+.gxbb .bigcard{flex:1; min-height:0}
+.gxbb .bigcard .drop.bref{flex:1; min-height:0; aspect-ratio:auto}
+.gxbb .bigcard:not(.live){border-style:dashed; background:transparent}
 @keyframes gxbb-in{from{opacity:0; transform:translateY(4px)}to{opacity:1; transform:none}}
 .gxbb .col{display:flex; flex-direction:column; min-height:0; min-width:0}
 .gxbb .col .gap{height:14px; flex:none}
@@ -250,7 +249,7 @@ const CSS = String.raw`
 .gxbb .empty .sub{font:500 10px/1.35 var(--gx-sans); color:var(--gx-faint); opacity:.85}
 .gxbb .drop img{position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:50% 30%; opacity:0; filter:blur(6px); transform:scale(1.04);
   transition:opacity .5s var(--gx-ease), filter .6s var(--gx-ease), transform .6s var(--gx-ease)}
-.gxbb .drop.edit img, .gxbb .drop.ref img{object-fit:contain; object-position:50% 50%}
+.gxbb .drop.edit img, .gxbb .drop.ref img, .gxbb .drop.bref img{object-fit:contain; object-position:50% 50%}
 .gxbb .drop img.in{opacity:1; filter:none; transform:none}
 .gxbb .tagl{position:absolute; top:7px; left:7px; z-index:2; padding:4px 7px; border-radius:6px; font:600 10px/1 var(--gx-sans); letter-spacing:.1em; text-transform:uppercase;
   background:var(--gx-ecto); color:var(--gx-bg); box-shadow:var(--gx-glow)}
@@ -395,32 +394,32 @@ function setup(node) {
   const W = (n) => node.widgets.find((x) => x.name === n);
   const setW = (n, v) => { const x = W(n); if (x) { x.value = v; x.callback?.(v); } };
   ["mode", "sex", "face_image", "body", "body_text", "edit_image", "changes", "edit_text", "aspect_ratio", "megapixels",
-    "pose", "outfit", "extra", "generations", "edit_ref", "name"].forEach((n) => hideWidget(W(n)));
+    "pose", "outfit", "extra", "generations", "edit_ref", "name", "body_ref"].forEach((n) => hideWidget(W(n)));  // body_ref: only in workflows saved by a test build
   const sex = () => (W("sex").value === "man" ? "man" : "woman");
   const picks = () => { const p = parseJson(W("body").value || "{}", {}); return p && typeof p === "object" && !Array.isArray(p) ? p : {}; };
+  const curMode = () => (W("mode").value === "edit" ? "edit" : "create");
+  if (W("mode").value !== curMode()) W("mode").value = curMode();  // a workflow saved in a test build's Copy tab opens in Create
 
   const { root, body } = ghostPanel();
   root.classList.add("gxbb");
-  const mode = segmented([{ value: "create", label: [icon("create"), "Create"] }, { value: "edit", label: [icon("edit"), "Edit"] }], W("mode").value, (v) => { setW("mode", v); refresh(); });
+  const mode = segmented([{ value: "create", label: [icon("create"), "Create"] },
+    { value: "edit", label: [icon("edit"), "Edit"] }], curMode(), (v) => { closePop(); setW("mode", v); refresh(); });
   mode.el.classList.add("modeseg");
   const sexSeg = segmented([{ value: "woman", label: [icon("woman"), "Woman"] }, { value: "man", label: [icon("man"), "Man"] }], sex(), (v) => switchSex(v));
   sexSeg.el.classList.add("sexseg");
   const badge = h("span", { class: "gx-badge dim" }, ""); // status text, not shown in the header
-  // character name: results are saved as "<name> Body Front.png"; filled in from the face / edit file's name
-  const nameIn = h("input", { class: "nameIn", spellcheck: "false", placeholder: "Name your character", title: "Results are saved as “<name> Body Front.png”" });
-  const nameBox = h("div", { class: "namebox" }, h("span", { class: "nlab" }, "Character name"), h("div", { class: "namefield" }, icon("user"), nameIn));
-  const fname = h("span", { class: "fname" }, "");
-  const cleanName = (v) => (v || "").replace(/[\\/:*?"<>|]+/g, "").trim().replace(/\s+/g, " ");
+  // results are saved as "<name> Body Front.png", the name always taken from the face file (Edit: the edited image,
+  // then the face), like name_from_file / character_name in ghostai_body.py; no name in it -> "Character"
+  const saveName = h("b", {}, ""), saveNote = h("i", {}, "");
+  const saveBox = h("div", { class: "savebox", title: "Named after your face file (e.g. “Mia Front.png” → “Mia Body Front.png”). To change the name, rename the character in the Face Builder." },
+    h("span", { class: "nlab" }, "Saved as"), h("div", { class: "sv" }, icon("user"), saveName, saveNote));
+  const charName = () => (curMode() === "edit" ? nameFromFile(W("edit_image").value) : "") || nameFromFile(W("face_image").value);
   const showName = () => {
-    const n = cleanName(W("name")?.value);
-    fname.textContent = n ? `Saved as “${n} Body Front.png”` : "Name it to save as “<name> Body Front.png”";
-    nameBox.classList.toggle("noname", !n);
+    const n = charName();
+    saveName.textContent = `${n || DEFAULT_NAME} Body Front.png`;
+    saveNote.textContent = n ? "" : "no name in the face file";
   };
-  nameIn.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") nameIn.blur(); });
-  nameIn.addEventListener("input", () => { setW("name", nameIn.value); showName(); });
-  // a new face (Create) or image to edit brings its character's name along, when its file name has one
-  const nameFrom = (file) => { const n = nameFromFile(file); if (n && W("name")) { setW("name", n); if (document.activeElement !== nameIn) nameIn.value = n; showName(); } };
-  body.append(h("div", { class: "gx-head" }, ghostIcon(), nameBox, fname, h("span", { class: "gx-spacer" }), sexSeg.el, mode.el, h("span", { class: "gx-badge" }, "MiniMax H3")));
+  body.append(h("div", { class: "gx-head" }, ghostIcon(), saveBox, h("span", { class: "gx-spacer" }), sexSeg.el, mode.el, h("span", { class: "gx-badge" }, "MiniMax H3")));
 
   function switchSex(v) {
     // keep only the picks / changes that exist for the new sex
@@ -446,7 +445,6 @@ function setup(node) {
       const w = W(key);
       if (name !== NONE && w.options?.values && !w.options.values.includes(name)) w.options.values.push(name);
       setW(key, name);
-      if (key === "face_image" || key === "edit_image") nameFrom(name);
       refresh();
     };
     const handle = async (f) => {
@@ -648,14 +646,14 @@ function setup(node) {
   };
   const runC = runButton();
 
-  const createView = h("div", { class: "view" },
-    h("div", { class: "col" }, sectionHead("01", "Character"), face.card, h("div", { class: "gap" }),
-      sectionHead("02", "Outfit"), outfit, h("div", { class: "gap" }), sectionHead("03", "Notes"), notes),
-    h("div", { class: "col" }, sectionHead("04", "Body", resetBody), stage, desc),
-    h("div", { class: "side" },
-      h("div", { class: "grow" }, sectionHead("05", "Frame"), h("div", { class: "aspects" }, aspBtns.map(([, b]) => b)), preview,
-        h("div", { class: "readout" }, sizeOut, mpOut)),
-      h("div", {}, sectionHead("06", "Generations"), gensC.el, gensHintC, runC)));
+  const charCol = h("div", { class: "col" }, sectionHead("01", "Character"), face.card, h("div", { class: "gap" }),
+    sectionHead("02", "Outfit"), outfit, h("div", { class: "gap" }), sectionHead("03", "Notes"), notes);
+  const sideCol = h("div", { class: "side" },
+    h("div", { class: "grow" }, sectionHead("05", "Frame"), h("div", { class: "aspects" }, aspBtns.map(([, b]) => b)), preview,
+      h("div", { class: "readout" }, sizeOut, mpOut)),
+    h("div", {}, sectionHead("06", "Generations"), gensC.el, gensHintC, runC));
+  const bodyCol = h("div", { class: "col" }, sectionHead("04", "Body", resetBody), stage, desc);
+  const createView = h("div", { class: "view" }, charCol, bodyCol, sideCol);
 
   // ================= EDIT: one free-text field
   const edit = imageCard("edit_image", "Edit", "edit", "Or press Edit this on a Gallery take");
@@ -707,7 +705,7 @@ function setup(node) {
 
   function refreshBadge() {
     const who = cap(sex());
-    if (W("mode").value === "edit") {
+    if (curMode() === "edit") {
       const n = (W("edit_text").value || "").trim().length > 0 || hasRef();
       const has = (W("edit_image").value || NONE) !== NONE;
       badge.textContent = !has ? "No image" : n ? `${who} · edit ready` : "Describe the change";
@@ -721,11 +719,10 @@ function setup(node) {
   }
 
   function refresh() {
-    const m = W("mode").value;
+    const m = curMode();
     mode.set(m); sexSeg.set(sex());
-    if (document.activeElement !== nameIn) nameIn.value = W("name")?.value || "";
     showName();
-    createView.classList.toggle("on", m !== "edit");
+    createView.classList.toggle("on", m === "create");
     editView.classList.toggle("on", m === "edit");
     showCard(face); showCard(edit);
     const rHas = showCard(ref);
@@ -766,7 +763,7 @@ function setup(node) {
   // the Gallery's Compare reads the "before" image of an edit from here (null in Create mode)
   node._gxEditSource = () => {
     const name = W("edit_image").value || NONE;
-    if (W("mode").value !== "edit" || name === NONE) return null;
+    if (curMode() !== "edit" || name === NONE) return null;
     const i = name.lastIndexOf("/");
     return { filename: i >= 0 ? name.slice(i + 1) : name, subfolder: i >= 0 ? name.slice(0, i) : "", type: "input" };
   };

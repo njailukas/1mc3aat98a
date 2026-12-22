@@ -188,6 +188,7 @@ def _norm_dir(v):
 
 # ---- models kept between runs (ComfyUI moves their weights in and out of VRAM itself)
 _CACHE = {}
+PE_DEFAULT = "qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors"   # the photo reader the workflow is tuned for
 
 
 def _enhancer(name):
@@ -200,13 +201,13 @@ def _enhancer(name):
 _READS = {}
 
 
-def _read_photo_cached(pe_name, scene):
-    """The 27B enhancer's reading of the photo, kept per photo (the same photo again reads instantly)."""
+def _read_photo_cached(pe, pe_key, scene):
+    """The photo reader's reading of the photo, kept per reader and photo (the same photo again reads instantly)."""
     from . import ghostai_recreate as R
     import hashlib
-    key = pe_name + ":" + hashlib.sha1(np.ascontiguousarray((scene[0, ::4, ::4, :3].cpu().numpy() * 255).astype(np.uint8)).tobytes()).hexdigest()
+    key = pe_key + ":" + hashlib.sha1(np.ascontiguousarray((scene[0, ::4, ::4, :3].cpu().numpy() * 255).astype(np.uint8)).tobytes()).hexdigest()
     if key not in _READS:
-        read = R.read_photo(_enhancer(pe_name), [scene], _parse_json)
+        read = R.read_photo(pe, [scene], _parse_json)
         if not read:
             return read
         if len(_READS) > 32:
@@ -599,6 +600,38 @@ def _labels(ns):
     return tags[0] if len(tags) == 1 else ", ".join(tags[:-1]) + " and " + tags[-1]
 
 
+# What the Character Sheet keeps (2026-12-22, "whatever is in the character sheet I want in the content generator"):
+# the details read from the face front (glasses, piercings, tied hair: ghostai_sheet.read_worn) and the sheet's Always
+# keep notes. Before, a character's glasses were left out of every dataset image. They come from the character's
+# character.json; a character made here without the sheet gets the face front read once the same way (saved there too,
+# so the sheet then uses the same words).
+
+def sheet_details(name, face, reader):
+    """(read from the face front, Always keep notes) of the character, from output/characters/<name>/character.json."""
+    from . import ghostai_sheet as SH
+    d = os.path.join(SH.characters_dir(), SH.safe_name(name)) if name else ""
+    p = os.path.join(d, "character.json") if d else ""
+    try:
+        meta = json.load(open(p)) if p and os.path.exists(p) else {}
+    except (OSError, ValueError):
+        meta = {}
+    worn = ""
+    if SH.AUTO_WORN:
+        fid = SH._hash(face)
+        if meta.get("worn_for") == fid:
+            worn = meta.get("worn", "")
+        else:
+            worn = SH.read_worn(face, reader)
+            print(f"[GhostAI] content: worn on the face (from the face front): {worn or 'none'}")
+            if d and os.path.isdir(d):
+                meta.update(worn=worn, worn_for=fid)
+                try:
+                    json.dump(meta, open(p, "w"), indent=2)
+                except OSError:
+                    pass
+    return worn, SH._sentence(meta.get("notes", ""))
+
+
 class GhostAIContent:
     @classmethod
     def INPUT_TYPES(cls):
@@ -610,8 +643,9 @@ class GhostAIContent:
             "vae": ("VAE", {"tooltip": "The MiniMax H3 VAE."}),
             "noise": ("NOISE", {"tooltip": "The Seed node: a new seed for every image (the panel gives each photo of a batch its own)."}),
             "prompt_enhancer": (folder_paths.get_filename_list("text_encoders"),
-                                {"default": "qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors",
-                                 "tooltip": "The 27B H3 prompt enhancer: reads the photo, and writes each image's caption."}),
+                                {"default": PE_DEFAULT,
+                                 "tooltip": "Used only when no Photo reader loader is wired into 'reader' (workflows saved "
+                                            "before 2026-12-22)."}),
             "character": ("STRING", {"default": "{}", "tooltip": "Set by the panel: the character's name and its angles."}),
             "scene_image": ("STRING", {"default": "", "tooltip": "Set by the panel: the photo to recreate with your character."}),
             # (the panel no longer offers notes since 2026-12-14: kept so saved workflows keep their widget order)
@@ -620,6 +654,9 @@ class GhostAIContent:
         }, "optional": {
             "dataset": ("STRING", {"default": "", "tooltip": "Set by the panel: captions on, the trigger word, and whether "
                         "new images go straight into the LoRA dataset. Empty: no captions."}),
+            "reader": ("CLIP", {"tooltip": "The photo reader (Load CLIP · Photo reader): reads each photo (pose, outfit, "
+                       "place, light), the character's hair and marks, and writes the dataset captions. Default: the 27B "
+                       "MiniMax H3 prompt enhancer. It has to understand images."}),
         }, "hidden": {"unique_id": "UNIQUE_ID"}}
 
     RETURN_TYPES = ("IMAGE", "STRING")
@@ -629,7 +666,7 @@ class GhostAIContent:
     DESCRIPTION = "Any real photo recreated with your character: same pose, outfit, place and light, your character's own face and body (MiniMax H3)."
 
     def run(self, model, clip, vae, noise, prompt_enhancer, character, scene_image, notes, generations, dataset="",
-            unique_id=None, **_):
+            reader=None, unique_id=None, **_):
         try:
             char = json.loads(character or "{}")
         except ValueError:
@@ -643,20 +680,25 @@ class GhostAIContent:
         if seed is None:
             import random
             seed = random.randint(0, 2**48)
-        out = self.run_recreate(model, clip, vae, prompt_enhancer, angles, _load(scene_image), (notes or "").strip(),
-                                generations, seed=int(seed))
+        # the photo reader: the workflow's own loader when wired in (2026-12-22, "can I swap the Qwen 27B or is it
+        # hardcoded?"), else the hidden prompt_enhancer setting of workflows saved before that
+        if reader is not None:
+            pe, pe_key = reader, f"reader{id(reader)}"
+        else:
+            pe, pe_key = _enhancer(prompt_enhancer), prompt_enhancer
+        out = self.run_recreate(model, clip, vae, pe, pe_key, angles, _load(scene_image), (notes or "").strip(),
+                                generations, seed=int(seed), name=str(char.get("name") or ""))
         from . import ghostai_dataset as D
         ds = D.dataset_settings(dataset, str(char.get("name") or ""))
         if ds and unique_id is not None:
-            self.write_captions(out, prompt_enhancer, ds, scene_image, str(unique_id))
+            self.write_captions(out, pe, ds, scene_image, str(unique_id))
         return out
 
-    def write_captions(self, out, pe_name, ds, scene_image, uid):
+    def write_captions(self, out, pe, ds, scene_image, uid):
         """LoRA dataset batch: a caption for every take, from the finished image; the Gallery node of the same run saves
         them next to the takes in output/datasets/<character>/ (ghostai_dataset.py)."""
         from . import ghostai_dataset as D
         imgs, info = out["result"][0], out["ui"]["gx_content"][0]
-        pe = _enhancer(pe_name)
         caps = []
         for i in range(imgs.shape[0]):
             comfy.model_management.throw_exception_if_processing_interrupted()
@@ -679,7 +721,7 @@ class GhostAIContent:
         _dbg("captions.json", caps)
 
 
-    def char_words(self, pe_name, angles, used, char_pics):
+    def char_words(self, pe, angles, used, char_pics):
         """The character's hair and skin marks in words (R.character_words, cached by the face/body images)."""
         from . import ghostai_recreate as R
         import hashlib
@@ -689,7 +731,7 @@ class GhostAIContent:
         if angles.get("body_front"):   # tattoos and marks below the neck (see R.BODY_MARKS); the cache key covers both
             body_ref = char_pics[used.index("body_front")] if "body_front" in used else _load(angles["body_front"])
             key = "body:" + key + ":" + h8(body_ref)
-        return R.character_words(_enhancer(pe_name), face_ref, key, _parse_json, body_ref)
+        return R.character_words(pe, face_ref, key, _parse_json, body_ref)
 
     def pick_for(self, angles, framing, head, body, notes, expression, face_first=False):
         """The character angles for the shot and the expression shot that fits it: (used, expr)."""
@@ -712,7 +754,7 @@ class GhostAIContent:
     #      person as a flat grey figure). Nothing of the photo is pasted back: the character's body comes from their own
     #      references. A character swap (the photo kept, only its person painted again) kept the photo person's build,
     #      as the photo's clothes and pose are drawn around it; a reshape step could not fix that reliably.
-    def run_recreate(self, model, clip, vae, pe_name, angles, scene, notes, generations, seed=0):
+    def run_recreate(self, model, clip, vae, pe, pe_key, angles, scene, notes, generations, seed=0, name=""):
         from . import ghostai_recreate as R
         _dbg_reset()
         scene_pil = _to_pil(scene)
@@ -721,7 +763,7 @@ class GhostAIContent:
         if not boxes and person_masks(scene_pil)[0] is None:   # checked first: no person, no 27B read wasted
             raise ValueError("GhostAI Content: no person found in the photo. Use a photo with one clearly visible person.")
         pbar = comfy.utils.ProgressBar(1 + generations)
-        read = _read_photo_cached(pe_name, scene)
+        read = _read_photo_cached(pe, pe_key, scene)
         pbar.update(1)
         comfy.model_management.throw_exception_if_processing_interrupted()
         turn = head_turn(scene_pil, boxes[0] if boxes else None)   # measured when possible, the enhancer only guesses
@@ -743,10 +785,12 @@ class GhostAIContent:
         else:
             guide_pil, figure = hide_body(scene_pil), False
         extra, light_num = [_from_pil(guide_pil)], len(used) + 1
-        words = self.char_words(pe_name, angles, used, char_pics)
+        words = self.char_words(pe, angles, used, char_pics)
+        worn, kept = sheet_details(name, _load(angles["face_front"]), pe)
+        keep = "; ".join(x for x in (worn, kept) if x)
         text = R.recreate_prompt(read, list(range(1, len(used) + 1)), [LABELS[k].lower() for k in used], notes,
                                  words.get("hair", ""), words.get("marks", ""), light_num, figure=figure,
-                                 head=headwear_line(read.get("headwear"), notes))
+                                 head=headwear_line(read.get("headwear"), notes), keep=keep)
         if expr:
             text += " " + expr_line(used.index(expr) + 1, expr)
         elif (read.get("expression") or "").strip():
@@ -774,7 +818,7 @@ class GhostAIContent:
         fw, fh = out_size(scene.shape[2], scene.shape[1], w, h)
         if (fw, fh) != (w, h):
             imgs = comfy.utils.common_upscale(imgs.movedim(-1, 1), fw, fh, "lanczos", "disabled").movedim(1, -1).clamp(0, 1)
-        info = {"size": [fw, fh], "used": used, "expression": expr, "expression_type": read.get("expression_type", ""), "mode": "rebuild", "framing": framing, "head": head,
+        info = {"keep": keep, "size": [fw, fh], "used": used, "expression": expr, "expression_type": read.get("expression_type", ""), "mode": "rebuild", "framing": framing, "head": head,
                 "turn": turn, "figure": figure, "head_fit": head_fit, "read": read, "prompt": text}
         print(f"[GhostAI] content: {json.dumps({k: v for k, v in info.items() if k not in ('read', 'prompt')})}")
         return {"ui": {"gx_content": [info]}, "result": (imgs, text)}

@@ -1,8 +1,8 @@
 {
   "id": "a4168cab-1c16-4ebd-8256-2732a9eda5cc",
   "revision": 0,
-  "last_node_id": 55,
-  "last_link_id": 201,
+  "last_node_id": 59,
+  "last_link_id": 204,
   "nodes": [
     {
       "id": 9,
@@ -567,70 +567,6 @@
       "bgcolor": "#05060a"
     },
     {
-      "id": 42,
-      "type": "bf24646d-f4b8-43a4-ad28-4434efbfa8d1",
-      "pos": [
-        20,
-        1010
-      ],
-      "size": [
-        560,
-        86
-      ],
-      "flags": {
-        "pinned": true
-      },
-      "order": 0,
-      "mode": 0,
-      "inputs": [],
-      "outputs": [
-        {
-          "label": "model",
-          "localized_name": "MODEL",
-          "name": "MODEL",
-          "type": "MODEL",
-          "links": [
-            128
-          ]
-        },
-        {
-          "label": "text encoder",
-          "localized_name": "CLIP",
-          "name": "CLIP",
-          "type": "CLIP",
-          "links": [
-            120
-          ]
-        },
-        {
-          "label": "vae",
-          "localized_name": "VAE",
-          "name": "VAE",
-          "type": "VAE",
-          "links": [
-            121,
-            130
-          ]
-        },
-        {
-          "label": "enhancer model",
-          "localized_name": "CLIP_1",
-          "name": "CLIP_1",
-          "type": "CLIP",
-          "links": [
-            126
-          ]
-        }
-      ],
-      "properties": {
-        "cnr_id": "comfy-core",
-        "ver": "0.46.4",
-        "previewExposures": []
-      },
-      "color": "#151a23",
-      "bgcolor": "#080a0f"
-    },
-    {
       "id": 43,
       "type": "fdac01bf-cbcd-4e79-879b-c80349125024",
       "pos": [
@@ -890,7 +826,7 @@
       "title": "READ ME",
       "properties": {},
       "widgets_values": [
-        "## Ghost H3 \u00b7 Body Builder\n\nBuilds your character's **full body** (women and men) around their face, then lets you **fine-tune it with edits**. Rendered with **MiniMax H3 Image**. It's step 2 of the Ghost H3 workflows: Face \u2192 Body \u2192 Character Sheet \u2192 Content.\n\n### Quick start\n1. Pick **Woman** or **Man** in the header.\n2. **Character:** drop the headshot from *Ghost H3 Face Builder* (front-facing, clear face). Face, hair, eye colour and skin tone come from it.\n3. **Body:** click a label on the body outline and pick a value (or leave it on *Auto*).\n4. Press **Run**. The takes appear in the **Gallery** (and in ComfyUI's **Assets** panel): download the one you like.\n\nThat image is the **Body front** for *Ghost H3 Character Sheet*.\n\n### Create\n- **Name:** the **Character name** in the header fills itself in from the headshot's file name (*Mia Front.png* \u2192 *Mia*), and results are saved as *Mia Body Front.png* (then *Mia Body Front 2.png* \u2026; nothing is overwritten). Type a name if the file has none.\n- **Body:** click a label on the outline (height, build, bust or chest, shoulders, arms, waist, stomach, hips, glutes, thighs) and pick a value; *Auto* leaves it to the model. The outline changes shape to show your choices. Anything else goes in the box below it.\n- **Height** turns into proportions (leg length, torso, head size); the cm values are a guide, since a studio shot on its own has nothing to measure against.\n- **Outfit** (empty = plain black underwear), **Notes** (tattoos, a tan \u2026), **Frame** (9:16 or 3:4, 8 MP) and **Generations** (1\u20134 takes).\n- The shot is always a relaxed, front-facing studio pose on a plain light-grey wall and floor in soft daylight, like a real, unretouched photo: sharp face, hair and body edges, smooth matte skin.\n\n### Edit\n1. In the Gallery, hover a take and press **Edit this** (or switch to **Edit** and upload an image). Edits are saved under the same name.\n2. In **What to change**, write it in your own words: *make her hips a little wider*, *give him broader shoulders*, *change the underwear to white*. Say how much: *slightly*, *a light tan*.\n3. Optional: drop a **Reference** photo of exactly what you want (a tattoo, an outfit or one piece of clothing, a hairstyle \u2026) and say what to take and where: *add the tattoo from the reference to her right thigh*, *dress her in the jacket from the reference*. Only that comes over; the person stays the same.\n4. Press **Run**. Everything you didn't mention (face, hair, pose, clothes, background, light) stays the same.\n5. **Keep Detail** (automatic) keeps the untouched parts pixel-exact, so there are no ghosted edges and no texture drift, even after several edits, and the edit comes back at the full size of the original. Colour changes you asked for (a tan) stay. **Compare** in the Gallery shows a before/after slider.\n\nGood to know: the body text goes **straight to H3**, without the 27B prompt enhancer (it made bodies generic). The exact prompt is in **Final prompt sent to H3**.\n\n### Theme\nThe **GhostAI Workflow** card (top left) shows the workflow's name (click to rename) and a **Theme** button: *Ghost*, *Dune*, *Amethyst*, *Ocean* or *Moss*. A theme recolours every panel, node and group, and is saved with the workflow.\n\n### Setup\n**On RunPod:** deploy the Ghost AI template from the RunPod link you received. ComfyUI, this node pack, the workflows and every model below are installed for you on the first start. The rest of this section is for installing it yourself.\n\n**ComfyUI v0.46.4** (tested), a **24 GB GPU**, 64 GB+ RAM, and the custom node pack **ComfyUI-GhostAI** (copy it into `ComfyUI/custom_nodes/` and restart ComfyUI). The pack needs a few Python packages (`pip install -r ComfyUI-GhostAI/requirements.txt`: OpenCV, MediaPipe, Ultralytics, scikit-image) and the face detector `face_yolov8m.pt` ([Bingsu/adetailer](https://huggingface.co/Bingsu/adetailer/resolve/main/face_yolov8m.pt)) in `models/ultralytics/bbox/`.\n\n| Model \u00b7 [Comfy-Org/MiniMax-H3-Image](https://huggingface.co/Comfy-Org/MiniMax-H3-Image) | Folder | Size |\n|---|---|---|\n| [minimax_h3_image_pruned_int8_convrot.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors) | `models/diffusion_models` | 21 GB |\n| [qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors) | `models/text_encoders` | 15.7 GB |\n| [minimax_h3_image_vae_fp16.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/vae/minimax_h3_image_vae_fp16.safetensors) | `models/vae` | 1.2 GB |\n| [qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/text_encoders/qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors) (only if you switch the enhancer back on) | `models/text_encoders` | 17.3 GB |\n\n### License\n[MiniMax H3 Image Community License](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image/blob/main/LICENSE). Adults only; use only AI-generated characters.\n"
+        "## Ghost H3 \u00b7 Body Builder\n\nBuilds your character's **full body** (women and men) around their face, then lets you **fine-tune it with edits**. Rendered with **MiniMax H3 Image**. It's step 2 of the Ghost H3 workflows: Face \u2192 Body \u2192 Character Sheet \u2192 Content.\n\n### Quick start\n1. Pick **Woman** or **Man** in the header.\n2. **Character:** drop the headshot from *Ghost H3 Face Builder* (front-facing, clear face). Face, hair, eye colour and skin tone come from it.\n3. **Body:** in **Create**, click a label on the body outline and pick a value (or leave it on *Auto*).\n4. Press **Run**. The takes appear in the **Gallery** (and in ComfyUI's **Assets** panel): download the one you like.\n\nThat image is the **Body front** for *Ghost H3 Character Sheet*.\n\n### Create\n- **Name:** comes from the headshot's file name (*Mia Front.png* \u2192 *Mia*; the header shows it under *Saved as*), and results are saved as *Mia Body Front.png* (then *Mia Body Front 2.png* \u2026; nothing is overwritten). To change the name, rename the headshot file. A file without a name (*ComfyUI_00001_.png*) saves as *Character Body Front.png*.\n- **Body:** click a label on the outline (height, build (slim to plus-size), bust or chest, shoulders, arms, waist, stomach, hips, glutes, thighs) and pick a value; *Auto* leaves it to the model. The outline changes shape to show your choices. Anything else goes in the box below it.\n- **Height** turns into proportions (leg length, torso, head size); the cm values are a guide, since a studio shot on its own has nothing to measure against.\n- **Outfit** (empty = plain black underwear), **Notes** (tattoos, a tan \u2026), **Frame** (9:16 or 3:4, 8 MP) and **Generations** (1\u20134 takes).\n- The shot is always a relaxed, front-facing studio pose on a plain light-grey wall and floor in soft daylight, like a real, unretouched photo: sharp face, hair and body edges, smooth matte skin.\n\n### Edit\n1. In the Gallery, hover a take and press **Edit this** (or switch to **Edit** and upload an image). Edits are saved under the same name.\n2. In **What to change**, write it in your own words: *make her hips a little wider*, *give him broader shoulders*, *change the underwear to white*. Say how much: *slightly*, *a light tan*.\n3. Optional: drop a **Reference** photo of exactly what you want (a tattoo, an outfit or one piece of clothing, a hairstyle \u2026) and say what to take and where: *add the tattoo from the reference to her right thigh*, *dress her in the jacket from the reference*. Only that comes over; the person stays the same.\n4. Press **Run**. Everything you didn't mention (face, hair, pose, clothes, background, light) stays the same.\n5. **Keep Detail** (automatic) keeps the untouched parts pixel-exact, so there are no ghosted edges and no texture drift, even after several edits, and the edit comes back at the full size of the original. Colour changes you asked for (a tan) stay. **Compare** in the Gallery shows a before/after slider.\n\nGood to know: the body choices are written as comparisons (*hips wider than her shoulders*), which the model follows best; very extreme bodies still come out a little softened. The body text goes **straight to H3**, without the 27B prompt enhancer (it made bodies generic). The exact prompt is in **Final prompt sent to H3**.\n\n**Models:** the loader nodes sit in the **MODELS** group at the bottom left (model, text encoder, VAE, prompt enhancer). Pick another file in a loader to use a different version of a model.\n\n### Theme\nThe **GhostAI Workflow** card (top left) shows the workflow's name (click to rename) and a **Theme** button: *Ghost*, *Dune*, *Amethyst*, *Ocean* or *Moss*. A theme recolours every panel, node and group, and is saved with the workflow.\n\n### Setup\n**On RunPod:** deploy the Ghost AI template from the RunPod link you received. ComfyUI, this node pack, the workflows and every model below are installed for you on the first start. The rest of this section is for installing it yourself.\n\n**ComfyUI v0.46.4** (tested), a **24 GB GPU**, 64 GB+ RAM, and the custom node pack **ComfyUI-GhostAI** (copy it into `ComfyUI/custom_nodes/` and restart ComfyUI). The pack needs a few Python packages (`pip install -r ComfyUI-GhostAI/requirements.txt`: OpenCV, MediaPipe, Ultralytics, scikit-image) and the face detector `face_yolov8m.pt` ([Bingsu/adetailer](https://huggingface.co/Bingsu/adetailer/resolve/main/face_yolov8m.pt)) in `models/ultralytics/bbox/`.\n\n| Model \u00b7 [Comfy-Org/MiniMax-H3-Image](https://huggingface.co/Comfy-Org/MiniMax-H3-Image) | Folder | Size |\n|---|---|---|\n| [minimax_h3_image_pruned_int8_convrot.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors) | `models/diffusion_models` | 21 GB |\n| [qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors) | `models/text_encoders` | 15.7 GB |\n| [minimax_h3_image_vae_fp16.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/vae/minimax_h3_image_vae_fp16.safetensors) | `models/vae` | 1.2 GB |\n| [qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/text_encoders/qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors) (only if you switch the enhancer back on) | `models/text_encoders` | 17.3 GB |\n\n### License\n[MiniMax H3 Image Community License](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image/blob/main/LICENSE). Adults only; use only AI-generated characters.\n"
       ],
       "color": "#1d2431",
       "bgcolor": "#0c0f16"
@@ -1404,6 +1340,255 @@
       ],
       "color": "#0b0d12",
       "bgcolor": "#05060a"
+    },
+    {
+      "id": 56,
+      "type": "UNETLoader",
+      "pos": [
+        20,
+        1010
+      ],
+      "size": [
+        560,
+        82
+      ],
+      "flags": {
+        "pinned": true
+      },
+      "order": 0,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "unet_name",
+          "name": "unet_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "unet_name"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "weight_dtype",
+          "name": "weight_dtype",
+          "type": "COMBO",
+          "widget": {
+            "name": "weight_dtype"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "MODEL",
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            128
+          ]
+        }
+      ],
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.46.4",
+        "Node name for S&R": "UNETLoader"
+      },
+      "widgets_values": [
+        "minimax_h3_image_pruned_int8_convrot.safetensors",
+        "default"
+      ],
+      "color": "#151a23",
+      "bgcolor": "#080a0f",
+      "title": "H3 model"
+    },
+    {
+      "id": 57,
+      "type": "CLIPLoader",
+      "pos": [
+        20,
+        1140
+      ],
+      "size": [
+        560,
+        106
+      ],
+      "flags": {
+        "pinned": true
+      },
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "clip_name",
+          "name": "clip_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "clip_name"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "type",
+          "name": "type",
+          "type": "COMBO",
+          "widget": {
+            "name": "type"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "device",
+          "name": "device",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "device"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "CLIP",
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": [
+            120
+          ]
+        }
+      ],
+      "title": "Text encoder",
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.46.4",
+        "Node name for S&R": "CLIPLoader"
+      },
+      "widgets_values": [
+        "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "minimax",
+        "default"
+      ],
+      "color": "#151a23",
+      "bgcolor": "#080a0f"
+    },
+    {
+      "id": 58,
+      "type": "VAELoader",
+      "pos": [
+        20,
+        1294
+      ],
+      "size": [
+        560,
+        58
+      ],
+      "flags": {
+        "pinned": true
+      },
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "vae_name",
+          "name": "vae_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "vae_name"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "VAE",
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            121,
+            130
+          ]
+        }
+      ],
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.46.4",
+        "Node name for S&R": "VAELoader"
+      },
+      "widgets_values": [
+        "minimax_h3_image_vae_fp16.safetensors"
+      ],
+      "color": "#151a23",
+      "bgcolor": "#080a0f",
+      "title": "VAE"
+    },
+    {
+      "id": 59,
+      "type": "CLIPLoader",
+      "pos": [
+        20,
+        1400
+      ],
+      "size": [
+        560,
+        106
+      ],
+      "flags": {
+        "pinned": true
+      },
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "clip_name",
+          "name": "clip_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "clip_name"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "type",
+          "name": "type",
+          "type": "COMBO",
+          "widget": {
+            "name": "type"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "device",
+          "name": "device",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "device"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "CLIP",
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": [
+            126
+          ]
+        }
+      ],
+      "title": "Prompt enhancer (27B)",
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.46.4",
+        "Node name for S&R": "CLIPLoader"
+      },
+      "widgets_values": [
+        "qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors",
+        "minimax",
+        "default"
+      ],
+      "color": "#151a23",
+      "bgcolor": "#080a0f"
     }
   ],
   "links": [
@@ -1417,7 +1602,7 @@
     ],
     [
       128,
-      42,
+      56,
       0,
       43,
       1,
@@ -1433,8 +1618,8 @@
     ],
     [
       130,
-      42,
-      2,
+      58,
+      0,
       43,
       3,
       "VAE"
@@ -1545,8 +1730,8 @@
     ],
     [
       126,
-      42,
-      3,
+      59,
+      0,
       9,
       0,
       "CLIP"
@@ -1601,16 +1786,16 @@
     ],
     [
       120,
-      42,
-      1,
+      57,
+      0,
       14,
       0,
       "CLIP"
     ],
     [
       121,
-      42,
-      2,
+      58,
+      0,
       14,
       1,
       "VAE"
@@ -1680,7 +1865,7 @@
         -16,
         -56,
         2456,
-        1426
+        1602
       ],
       "color": "#1b212c",
       "flags": {
@@ -1736,7 +1921,7 @@
         0,
         920,
         600,
-        434
+        610
       ],
       "color": "#2a3342",
       "flags": {
@@ -1750,7 +1935,7 @@
         612,
         920,
         1100,
-        434
+        610
       ],
       "color": "#222a37",
       "flags": {
@@ -1764,7 +1949,7 @@
         1724,
         920,
         700,
-        434
+        610
       ],
       "color": "#222a37",
       "flags": {
@@ -1774,375 +1959,6 @@
   ],
   "definitions": {
     "subgraphs": [
-      {
-        "id": "bf24646d-f4b8-43a4-ad28-4434efbfa8d1",
-        "version": 1,
-        "state": {
-          "lastGroupId": 26,
-          "lastNodeId": 55,
-          "lastLinkId": 201,
-          "lastRerouteId": 0
-        },
-        "revision": 0,
-        "config": {},
-        "name": "Models",
-        "inputNode": {
-          "id": -10,
-          "bounding": [
-            942,
-            214,
-            128,
-            48
-          ]
-        },
-        "outputNode": {
-          "id": -20,
-          "bounding": [
-            1460,
-            174,
-            128,
-            128
-          ]
-        },
-        "inputs": [],
-        "outputs": [
-          {
-            "id": "809cd016-043c-4236-8f33-4b3e37086cf5",
-            "name": "MODEL",
-            "type": "MODEL",
-            "linkIds": [
-              25
-            ],
-            "localized_name": "MODEL",
-            "label": "model",
-            "pos": [
-              24,
-              24
-            ]
-          },
-          {
-            "id": "fbf703cd-bd3d-45a2-b68a-f3f16804f1de",
-            "name": "CLIP",
-            "type": "CLIP",
-            "linkIds": [
-              15
-            ],
-            "localized_name": "CLIP",
-            "label": "text encoder",
-            "pos": [
-              24,
-              44
-            ]
-          },
-          {
-            "id": "53dc30d7-a926-4d8b-ab3e-0095452d2f4d",
-            "name": "VAE",
-            "type": "VAE",
-            "linkIds": [
-              16
-            ],
-            "localized_name": "VAE",
-            "label": "vae",
-            "pos": [
-              24,
-              64
-            ]
-          },
-          {
-            "id": "47b56609-2d74-450b-8e11-1d1cc9c4100a",
-            "name": "CLIP_1",
-            "type": "CLIP",
-            "linkIds": [
-              3
-            ],
-            "localized_name": "CLIP_1",
-            "label": "enhancer model",
-            "pos": [
-              24,
-              84
-            ]
-          }
-        ],
-        "widgets": [],
-        "nodes": [
-          {
-            "id": 2,
-            "type": "UNETLoader",
-            "pos": [
-              1130,
-              0
-            ],
-            "size": [
-              270,
-              82
-            ],
-            "flags": {},
-            "order": 0,
-            "mode": 0,
-            "inputs": [
-              {
-                "localized_name": "unet_name",
-                "name": "unet_name",
-                "type": "COMBO",
-                "widget": {
-                  "name": "unet_name"
-                },
-                "link": null
-              },
-              {
-                "localized_name": "weight_dtype",
-                "name": "weight_dtype",
-                "type": "COMBO",
-                "widget": {
-                  "name": "weight_dtype"
-                },
-                "link": null
-              }
-            ],
-            "outputs": [
-              {
-                "localized_name": "MODEL",
-                "name": "MODEL",
-                "type": "MODEL",
-                "links": [
-                  25
-                ]
-              }
-            ],
-            "properties": {
-              "cnr_id": "comfy-core",
-              "ver": "0.46.4",
-              "Node name for S&R": "UNETLoader"
-            },
-            "widgets_values": [
-              "minimax_h3_image_pruned_int8_convrot.safetensors",
-              "default"
-            ],
-            "color": "#151a23",
-            "bgcolor": "#080a0f"
-          },
-          {
-            "id": 3,
-            "type": "CLIPLoader",
-            "pos": [
-              1130,
-              130
-            ],
-            "size": [
-              270,
-              106
-            ],
-            "flags": {},
-            "order": 1,
-            "mode": 0,
-            "inputs": [
-              {
-                "localized_name": "clip_name",
-                "name": "clip_name",
-                "type": "COMBO",
-                "widget": {
-                  "name": "clip_name"
-                },
-                "link": null
-              },
-              {
-                "localized_name": "type",
-                "name": "type",
-                "type": "COMBO",
-                "widget": {
-                  "name": "type"
-                },
-                "link": null
-              },
-              {
-                "localized_name": "device",
-                "name": "device",
-                "shape": 7,
-                "type": "COMBO",
-                "widget": {
-                  "name": "device"
-                },
-                "link": null
-              }
-            ],
-            "outputs": [
-              {
-                "localized_name": "CLIP",
-                "name": "CLIP",
-                "type": "CLIP",
-                "links": [
-                  15
-                ]
-              }
-            ],
-            "title": "Text encoder (32B)",
-            "properties": {
-              "cnr_id": "comfy-core",
-              "ver": "0.46.4",
-              "Node name for S&R": "CLIPLoader"
-            },
-            "widgets_values": [
-              "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-              "minimax",
-              "default"
-            ],
-            "color": "#151a23",
-            "bgcolor": "#080a0f"
-          },
-          {
-            "id": 4,
-            "type": "VAELoader",
-            "pos": [
-              1130,
-              290
-            ],
-            "size": [
-              270,
-              58
-            ],
-            "flags": {},
-            "order": 2,
-            "mode": 0,
-            "inputs": [
-              {
-                "localized_name": "vae_name",
-                "name": "vae_name",
-                "type": "COMBO",
-                "widget": {
-                  "name": "vae_name"
-                },
-                "link": null
-              }
-            ],
-            "outputs": [
-              {
-                "localized_name": "VAE",
-                "name": "VAE",
-                "type": "VAE",
-                "links": [
-                  16
-                ]
-              }
-            ],
-            "properties": {
-              "cnr_id": "comfy-core",
-              "ver": "0.46.4",
-              "Node name for S&R": "VAELoader"
-            },
-            "widgets_values": [
-              "minimax_h3_image_vae_fp16.safetensors"
-            ],
-            "color": "#151a23",
-            "bgcolor": "#080a0f"
-          },
-          {
-            "id": 5,
-            "type": "CLIPLoader",
-            "pos": [
-              1130,
-              400
-            ],
-            "size": [
-              270,
-              106
-            ],
-            "flags": {},
-            "order": 3,
-            "mode": 0,
-            "inputs": [
-              {
-                "localized_name": "clip_name",
-                "name": "clip_name",
-                "type": "COMBO",
-                "widget": {
-                  "name": "clip_name"
-                },
-                "link": null
-              },
-              {
-                "localized_name": "type",
-                "name": "type",
-                "type": "COMBO",
-                "widget": {
-                  "name": "type"
-                },
-                "link": null
-              },
-              {
-                "localized_name": "device",
-                "name": "device",
-                "shape": 7,
-                "type": "COMBO",
-                "widget": {
-                  "name": "device"
-                },
-                "link": null
-              }
-            ],
-            "outputs": [
-              {
-                "localized_name": "CLIP",
-                "name": "CLIP",
-                "type": "CLIP",
-                "links": [
-                  3
-                ]
-              }
-            ],
-            "title": "Prompt enhancer (27B)",
-            "properties": {
-              "cnr_id": "comfy-core",
-              "ver": "0.46.4",
-              "Node name for S&R": "CLIPLoader"
-            },
-            "widgets_values": [
-              "qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq.safetensors",
-              "minimax",
-              "default"
-            ],
-            "color": "#151a23",
-            "bgcolor": "#080a0f"
-          }
-        ],
-        "groups": [],
-        "links": [
-          {
-            "id": 25,
-            "origin_id": 2,
-            "origin_slot": 0,
-            "target_id": -20,
-            "target_slot": 0,
-            "type": "MODEL"
-          },
-          {
-            "id": 15,
-            "origin_id": 3,
-            "origin_slot": 0,
-            "target_id": -20,
-            "target_slot": 1,
-            "type": "CLIP"
-          },
-          {
-            "id": 16,
-            "origin_id": 4,
-            "origin_slot": 0,
-            "target_id": -20,
-            "target_slot": 2,
-            "type": "VAE"
-          },
-          {
-            "id": 3,
-            "origin_id": 5,
-            "origin_slot": 0,
-            "target_id": -20,
-            "target_slot": 3,
-            "type": "CLIP"
-          }
-        ],
-        "extra": {
-          "pixaromaGroups": []
-        }
-      },
       {
         "id": "fdac01bf-cbcd-4e79-879b-c80349125024",
         "version": 1,

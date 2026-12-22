@@ -11,6 +11,7 @@ Builds a **LoRA dataset** of **your character** (and works as a normal image wor
 - The **Face front** matters most. The **Body front** and the turned angles help with bodies and turned heads; the **Back of head** and the **3/4 back** views with shots from behind (straight from behind, or turned away to one side).
 - No Character Sheet yet (or a fresh install)? Pick **New character** and upload the images you have: click or drop an image on each tile. **Hide** folds the section away once everything is in.
 - **Expressions** kept on the Character Sheet (or uploaded here on the Expressions tiles) are used whenever the shot calls for that expression (a smile, a laugh, a pout …), so your character makes it with their **own** face: their smile, their teeth, their eyes. A neutral face uses none.
+- **What the Character Sheet keeps** comes along: glasses, piercings or a braid read from the Face front, and the sheet's **Always keep** notes, are kept in every photo (shown next to the character's name as *Always keeps: …*). A character made here without the sheet gets its Face front read the same way on its first photo (about a minute and a half, once).
 
 ### Recreate a photo
 - Upload a photo with **one clearly visible person**. It is read in detail and H3 makes a **whole new photo** of your character from it: the same pose, expression, outfit, place, light and camera, with your character's face, hair, skin, marks and tattoos, and their **own body shape**, from their references. Nothing of the photo person is kept, so a curvier, slimmer or taller character keeps their own figure in every photo.
@@ -42,7 +43,7 @@ Builds a **LoRA dataset** of **your character** (and works as a normal image wor
 - The big view on top shows the newest image: **Regenerate** makes it again with a new seed, **Download all** saves the newest batch.
 
 ### How it works
-1. **Study:** the 27B prompt enhancer describes the photo like a brief for a reshoot: camera and lens, framing, the pose limb by limb, the expression, every piece of clothing, the place, the light and the photo's look. It never describes the person in it.
+1. **Study:** the photo reader (the 27B prompt enhancer, see *Models*) describes the photo like a brief for a reshoot: camera and lens, framing, the pose limb by limb, the expression, every piece of clothing, the place, the light and the photo's look. It never describes the person in it.
 2. **Rebuild:** H3 makes a new photo at about 16 MP, its native size, from that description, with your character's angles that fit the shot (close-up, upper body, full body; which way the head turns) and the matching expression as references, and the photo with its person as a grey figure as a guide for the place, the light, the pose and the size. Your character's hair and skin marks (birthmarks, tattoos, freckles, and which side they're on) are written out in words too. The **[MMH3] Realism Slider** LoRA (strength 1.2, in *Realism LoRA · strength*) takes away the shiny "AI skin".
 3. **Fit:** the result is scaled to the photo's own size (at least about 4 MP).
 
@@ -52,11 +53,12 @@ Good to know: use only photos you have the rights to.
 Characters: `ComfyUI/output/characters/<name>/` (shared with the Character Sheet; on RunPod it's kept between sessions only on a network volume, so without one download it before you terminate the pod). Images in the dataset: `ComfyUI/output/datasets/<character>/` with their captions. The others: `ComfyUI/output/<character>_<number>.png` (e.g. `Mia_00001_.png`, without metadata, see *Remove metadata*); they also show up in ComfyUI's **Assets** panel.
 
 ### Models (left, under the read-me)
-The models are ComfyUI's own nodes, so you can see and change them. Only the setting that matters shows on each; the rest keeps its value.
+The models are ComfyUI's own loader nodes, with every setting showing, so you can see and change them.
 - **H3 model**: MiniMax H3 Image.
 - **Realism LoRA · strength**: the Realism Slider at 1.2. Lower it for a little more polish, raise it for rawer skin.
 - **Text encoder** and **VAE**: the H3 text encoder and VAE.
 - **Seed · each photo gets its own**: every photo of a batch gets its own seed from it. Set it to *fixed* to repeat one.
+- **Photo reader**: the model that reads each photo (pose, outfit, place, light) and your character's hair and marks, and writes the dataset captions. The default is the **27B MiniMax H3 prompt enhancer** (`qwen3.8_27b_minimax_h3_image_pe_w4a8_gptq`), the one this workflow is tuned for. To try another, put it in `models/text_encoders` and pick it here; it has to understand images (the lighter `qwen3.5_9b_w4a8_gptq`, 7.3 GB, loads with type *minimax* and is faster, but reads less reliably). Workflows saved before this loader existed get it added on load, set to the model they used.
 
 ### Theme
 The **GhostAI Workflow** card (top left) shows the workflow's name (click to rename) and a **Theme** button: *Ghost*, *Dune*, *Amethyst*, *Ocean* or *Moss*. A theme recolours every panel, node and group, and is saved with the workflow.

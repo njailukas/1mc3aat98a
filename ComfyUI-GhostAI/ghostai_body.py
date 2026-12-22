@@ -2,6 +2,7 @@
 
 Create: the character's face + body parts picked on the panel's body outline (+ free text) -> full-body studio shot.
 Edit:   a finished image + a change written in plain words -> the same image with only that change.
+The file name ('<name> Body Front.png') always comes from the face file the Face Builder saved ('Mia Front.png').
 
 The instruction goes straight to H3 (the workflow's prompt enhancer is off: its rewrite made bodies generic).
 Outputs one compact "job"; GhostAI Job unpacks it into the engine inputs (same layout as the Face Builder).
@@ -12,6 +13,8 @@ import json
 import math
 import os
 import re
+
+import numpy as np
 
 import folder_paths
 
@@ -24,12 +27,13 @@ MEGAPIXELS = ["4", "8", "12"]
 POSES = ["front", "3/4"]
 
 PRONOUNS = {
-    "woman": {"n": "woman", "s": "she", "S": "She", "p": "her"},
-    "man": {"n": "man", "s": "he", "S": "He", "p": "his"},
+    "woman": {"n": "woman", "s": "she", "S": "She", "p": "her", "P": "Her", "bust": "bust"},
+    "man": {"n": "man", "s": "he", "S": "He", "p": "his", "P": "His", "bust": "chest"},
 }
 OUTFIT = {"woman": "a simple matching black cotton bra and briefs", "man": "simple black cotton boxer briefs"}
 
-# Create: body parts per sex, in description order. value -> words for the prompt.
+# Create: body parts per sex, in description order. value -> words for the prompt. The sizes are written as comparisons
+# to other body parts (2026-12-22, measured): H3 follows "hips wider than her shoulders" far better than "very wide hips".
 BODY = {
     "woman": {
         "height": {
@@ -44,16 +48,15 @@ BODY = {
             "fit-curvy": "a fit, toned hourglass body: gym-trained, firm and defined, with pronounced curves",
             "curvy": "a curvy hourglass body with soft, full feminine curves",
             "full": "a full-figured, soft, voluptuous body",
+            "plus-size": "a plus-size, heavy, very full-figured body with a lot of soft body fat all over: big arms, a big soft belly and big legs",
         },
-        "bust": {"small": "a small bust", "medium": "a medium bust", "large": "a large, full bust",
-                 "very large": "a very large, full bust"},
-        "waist": {"very small": "a very small, cinched waist", "small": "a small waist", "natural": "a natural waist"},
+        "bust": {"small": "a small bust with little volume", "medium": "a medium bust", "large": "a large, full bust, clearly standing out from her chest", "very large": "a very large, heavy, full bust, standing out far from her chest and as wide as her ribcage"},
+        "waist": {"very small": "a very small, tightly cinched waist, far narrower than her hips and her bust", "small": "a small waist, clearly narrower than her hips", "natural": "a natural waist, only slightly narrower than her hips"},
         "stomach": {"toned": "a flat, toned stomach with visible abs", "flat": "a flat stomach", "soft": "a soft stomach"},
-        "hips": {"narrow": "narrow hips", "medium": "medium hips", "wide": "wide hips", "very wide": "very wide hips"},
+        "hips": {"narrow": "narrow hips, clearly narrower than her shoulders, in an almost straight line from waist to thigh", "medium": "medium hips with a gentle curve out from the waist", "wide": "wide hips, as wide as her shoulders, curving clearly out from the waist", "very wide": "very wide hips, wider than her shoulders and the widest part of her body, flaring out strongly from the waist"},
         "glutes": {"small": "small, firm glutes", "medium": "medium glutes", "round": "round, lifted glutes",
                    "large": "large, round, projecting glutes"},
-        "thighs": {"slim": "slim thighs", "toned": "toned, athletic thighs", "thick": "thick, full thighs",
-                   "very thick": "very thick, strong thighs"},
+        "thighs": {"slim": "slim thighs with a clear gap between them", "toned": "toned, athletic thighs", "thick": "thick, full thighs that touch each other", "very thick": "very thick, heavy thighs pressed together, much wider than her calves"},
     },
     "man": {
         "height": {
@@ -69,19 +72,22 @@ BODY = {
             "muscular": "a muscular, gym-trained build with well-developed muscles",
             "heavy": "a heavy, solid, thick-set build",
         },
-        "shoulders": {"narrow": "narrow shoulders", "average": "average shoulders", "broad": "broad shoulders",
-                      "very broad": "very broad, wide shoulders and a V-shaped torso"},
+        "shoulders": {"narrow": "narrow shoulders, barely wider than his hips", "average": "average shoulders", "broad": "broad shoulders, clearly wider than his hips", "very broad": "very broad, wide shoulders, far wider than his waist and hips, and a strongly V-shaped torso"},
         "chest": {"flat": "a flat chest", "defined": "a defined chest", "muscular": "a muscular chest with developed pecs",
                   "very muscular": "a very muscular, large chest with big pecs"},
         "arms": {"slim": "slim arms", "toned": "toned arms", "muscular": "muscular arms",
                  "very muscular": "very muscular, big arms"},
         "stomach": {"soft": "a soft stomach", "flat": "a flat stomach", "toned": "a toned stomach with light ab definition",
                     "six-pack": "a lean stomach with a clearly visible six-pack"},
-        "waist": {"slim": "a slim, narrow waist", "average": "an average waist", "thick": "a thick waist"},
-        "thighs": {"slim": "slim thighs", "toned": "toned thighs", "muscular": "muscular, strong thighs",
-                   "thick": "thick, heavy thighs"},
+        "waist": {"slim": "a slim, narrow waist, clearly narrower than his chest", "average": "an average waist", "thick": "a thick waist, as wide as his chest"},
+        "thighs": {"slim": "slim thighs", "toned": "toned thighs", "muscular": "muscular, strong thighs", "thick": "thick, heavy thighs that touch each other"},
     },
 }
+
+# Glasses belong to the face (2026-12-22: a character with glasses came out without them, since the shot asks for "no
+# accessories"; a line in Notes brought them back). Said as a condition, so a face without glasses stays without.
+GLASSES = ("If the {n} wears glasses in <Picture 1>, {s} wears exactly the same glasses here, the same frame shape, color "
+           "and size; if {s} wears none in <Picture 1>, {s} wears none here.")
 
 POSE_TEXT = {
     "front": ("{S} stands in a natural, relaxed front-facing studio pose: feet about hip-width apart, weight even, arms "
@@ -97,7 +103,7 @@ POSE_TEXT = {
 FULL_BODY = (
     "The target image is a full-length, head-to-toe photograph: the entire body from the top of the hair down to the "
     "bare feet is visible, with a little space above the head and below the feet, the camera at chest height with no "
-    "wide-angle distortion. Barefoot; no jewelry, accessories, props or text. A plain light-grey wall and floor fill the "
+    "wide-angle distortion. Barefoot; no jewelry, accessories, props or text (glasses only as said above). A plain light-grey wall and floor fill the "
     "whole background, nothing else in it (no window, no room, no objects), with simple, natural, soft daylight from "
     "the front and a little to one side that gently models the body, so its natural shape, curves and muscle tone stay "
     "clearly visible: not a studio lighting setup, no softbox look, no rim light, no glamour or beauty lighting, no "
@@ -132,25 +138,47 @@ EDIT_AREA = 2048 * 2048  # H3 edits are tuned for ~4 MP; larger edit canvases co
 RATIOS = ["9:16", "2:3", "3:4", "4:5", "1:1", "5:4", "4:3", "3:2", "16:9"]
 
 
+DEFAULT_NAME = "Character"  # no name in the face file's name: saved as 'Character Body Front.png' (then '... 2.png')
+# file names that are not a character's name (camera, ComfyUI and generic names). Must match GENERIC in web/ghost_ui.js.
+GENERIC = {"comfyui", "img", "image", "photo", "picture", "pic", "screenshot", "untitled", "download", "dsc", "dscn",
+           "pxl", "mvimg", "gopr", "face", "body", "front", "headshot", "portrait", "selfie", "character",
+           "new character", "ghostai"}
+
+
 def name_from_file(fn):
-    """The character's name from a file the suite saved: 'Mia Front.png', 'Mia Front 5.png', 'Mia Body Front 2.png',
-    'ghostai_edit_Mia Body Front.png' (Gallery's Edit this), 'Mia Front (1).png' (upload rename) -> 'Mia'. A plain
-    name like 'Leo.png' -> 'Leo'. Camera / generated names (IMG_2041, ghostai_body_00026_, hashes) -> ''.
+    """The character's name from the face file's name, or '' when it has none. The Face Builder saves '<name> Front.png'
+    ('Mia Front 2.png' ...), the Body Builder '<name> Body Front.png'; Gallery's Edit this adds 'ghostai_edit_', an upload
+    or download of a file that already exists adds ' (1)'. Numbered saves ('Mia_00001_.png': Content results, Save
+    Image) and Realism Upscaler results ('Mia_real_00001_.png') count too, and so does a plain name ('Leo.png').
+    Camera / generated names (IMG_2041, ComfyUI_00001_, ghostai_headshot_00001_, hashes) give ''.
     Must match nameFromFile in web/ghost_ui.js."""
     if not fn or fn == NONE:
         return ""
-    base = os.path.splitext(os.path.basename(str(fn).replace("\\", "/")))[0]
+    base = os.path.splitext(os.path.basename(str(fn).replace("\\", "/")))[0].strip()
     while base.lower().startswith("ghostai_edit_"):
         base = base[len("ghostai_edit_"):]
-    base = re.sub(r"\s*\(\d+\)$", "", base).strip()      # 'Mia Front (1)'
-    base = re.sub(r"\s+\d+$", "", base).strip()            # 'Mia Front 5'
+    base = re.sub(r"\s*\(\d+\)$", "", base).strip()              # 'Mia Front (1)'
+    counted = re.search(r"_\d{5}_?$", base) is not None
+    base = re.sub(r"_\d{5}_?$", "", base)                          # 'Mia_00001_'
+    base = re.sub(r"_real$", "", base, flags=re.I)                 # 'Mia_real_00001_'
+    base = re.sub(r"\s+\d+$", "", base).strip()                    # 'Mia Front 5'
     m = re.match(r"^(.*?)\s+(?:body\s+)?front$", base, flags=re.I)
-    if m:
+    if m:  # a file the suite saved: any name the Face Builder's name field allowed (digits too, e.g. 'Mia2')
         base = m.group(1).strip()
-    # only name-like text: letters (any language), spaces, hyphens, apostrophes, dots; no digits or underscores
-    if not base or not re.fullmatch(r"[^\W\d_]+(?:[ .'\-][^\W\d_]+)*", base):
+        ok = re.search(r"[^\W\d_]", base) is not None
+    elif counted:  # '<name>_00001_': letters, digits, spaces and hyphens, no underscores (ghostai_headshot_00001_)
+        ok = re.fullmatch(r"[^\W_]+(?:[ \-][^\W_]+)*", base) is not None and re.search(r"[^\W\d_]", base) is not None
+    else:  # any other file: a plain name only (letters, spaces, hyphens, apostrophes, dots)
+        ok = re.fullmatch(r"[^\W\d_]+(?:[ .'\-][^\W\d_]+)*", base) is not None
+    if not ok or base.lower() in GENERIC:
         return ""
     return safe_file_name(base)
+
+
+def character_name(mode, face_image, edit_image):
+    """Create: the face file's name. Edit: the edited image's name, then the face file's. Else DEFAULT_NAME."""
+    who = name_from_file(edit_image) if mode == "edit" else ""
+    return who or name_from_file(face_image) or DEFAULT_NAME
 
 
 def _sex(sex):
@@ -184,7 +212,8 @@ def create_instruction(sex, picks, body_text, pose, outfit, extra):
     outfit = (outfit or "").strip() or OUTFIT[sex]
     lines = [
         f"Create a full-body studio photograph of one single adult {pr['n']}: the {pr['n']} from <Picture 1>, with "
-        "exactly the same face, facial features, hairstyle, hair color, eye color and skin tone as in <Picture 1>.",
+        "exactly the same face, facial features, hairstyle, hair color, eye color and skin tone as in <Picture 1>. "
+        + GLASSES.format(**pr),
         f"<Picture 1> only shows {pr['p']} head. Build {pr['p']} whole body from this description and follow it exactly "
         f"and literally, without toning it down or averaging it into a generic body: {describe_body(picks, body_text, sex)}. "
         f"The body fits {pr['p']} face and age naturally.",
@@ -241,18 +270,21 @@ class GhostAIBodyBuilder:
         }, "optional": {  # optional, so workflows and prompts saved before it existed still validate
             "edit_ref": (files, {"default": NONE, "tooltip": "Edit only: an optional photo of what to take "
                                                             "(a tattoo, birthmark, outfit, hairstyle ...)."}),
-            "name": ("STRING", {"default": "", "tooltip": "Character name: results are saved as '<name> Body Front.png'. "
-                                                          "Empty = taken from the face file's name (e.g. 'Mia Front.png')."}),
+            # unused since 2026-12-21 (kept so saved workflows stay aligned): the name comes from the face file
+            "name": ("STRING", {"default": "", "tooltip": "Unused: results are named after the face file "
+                                                          "('Mia Front.png' -> 'Mia Body Front.png')."}),
         }}
 
     RETURN_TYPES = ("GHOSTAI_JOB",)
     RETURN_NAMES = ("job",)
     FUNCTION = "build"
     CATEGORY = "GhostAI"
-    DESCRIPTION = "Create: face + body picked on an outline -> full-body studio shot. Edit: change the body of a finished image."
+    DESCRIPTION = ("Create: face + body picked on an outline -> full-body studio shot. "
+                   "Edit: change the body of a finished image.")
 
     def build(self, mode, sex, face_image, body, body_text, edit_image, changes, edit_text, aspect_ratio, megapixels,
-              pose, outfit, extra, generations="1", edit_ref=NONE, name=""):
+              pose, outfit, extra, generations="1", edit_ref=NONE, name="", **_old):
+        # **_old: inputs of test builds that saved workflows may still send (body_ref, model, clip, vae, similarity)
         ref = None
         if mode == "edit":
             if not edit_image or edit_image == NONE:
@@ -265,17 +297,17 @@ class GhostAIBodyBuilder:
         else:
             if not face_image or face_image == NONE:
                 raise ValueError("GhostAI Body Builder: add your character's face (headshot).")
-            img = _load(face_image)
-            instruction = create_instruction(sex, parse_body(body, sex), body_text, pose, outfit, extra)
+            face = _load(face_image)
             w, h = _canvas(aspect_ratio, megapixels)
             ratio = aspect_ratio
+            img = face
+            instruction = create_instruction(sex, parse_body(body, sex), body_text, pose, outfit, extra)
         pe_input = f"User Editing Instruction: {json.dumps(instruction, ensure_ascii=False)}\nUser Aspect Ratio Selection: {ratio}"
         n = int(generations)
         edit_source = img if mode == "edit" else None  # GhostAI Keep Detail blends the edit back onto this
-        # '<name> Body Front.png' (the Gallery numbers repeats: '... 2.png'); the name comes from the panel, else the file
-        who = safe_file_name(name) or name_from_file(edit_image if mode == "edit" else face_image) or \
-            (name_from_file(face_image) if mode == "edit" else "")
-        file_name = f"{who} Body Front" if who else ""
+        # '<name> Body Front.png' (the Gallery numbers repeats: '... 2.png'), the name always from the face (or edited)
+        # file; the old `name` widget is ignored
+        file_name = f"{character_name(mode, face_image, edit_image)} Body Front"
         # ..., edit_source, use_enhancer (the body workflow keeps the enhancer off), file_name
         return ((img, ref, None, None, pe_input, instruction, w, h, None, None, n >= 2, n >= 3, n >= 4, edit_source,
                  False, file_name),)

@@ -5,14 +5,14 @@ Builds your character's **full body** (women and men) around their face, then le
 ### Quick start
 1. Pick **Woman** or **Man** in the header.
 2. **Character:** drop the headshot from *Ghost H3 Face Builder* (front-facing, clear face). Face, hair, eye colour and skin tone come from it.
-3. **Body:** click a label on the body outline and pick a value (or leave it on *Auto*).
+3. **Body:** in **Create**, click a label on the body outline and pick a value (or leave it on *Auto*).
 4. Press **Run**. The takes appear in the **Gallery** (and in ComfyUI's **Assets** panel): download the one you like.
 
 That image is the **Body front** for *Ghost H3 Character Sheet*.
 
 ### Create
-- **Name:** the **Character name** in the header fills itself in from the headshot's file name (*Mia Front.png* → *Mia*), and results are saved as *Mia Body Front.png* (then *Mia Body Front 2.png* …; nothing is overwritten). Type a name if the file has none.
-- **Body:** click a label on the outline (height, build, bust or chest, shoulders, arms, waist, stomach, hips, glutes, thighs) and pick a value; *Auto* leaves it to the model. The outline changes shape to show your choices. Anything else goes in the box below it.
+- **Name:** comes from the headshot's file name (*Mia Front.png* → *Mia*; the header shows it under *Saved as*), and results are saved as *Mia Body Front.png* (then *Mia Body Front 2.png* …; nothing is overwritten). To change the name, rename the headshot file. A file without a name (*ComfyUI_00001_.png*) saves as *Character Body Front.png*.
+- **Body:** click a label on the outline (height, build (slim to plus-size), bust or chest, shoulders, arms, waist, stomach, hips, glutes, thighs) and pick a value; *Auto* leaves it to the model. The outline changes shape to show your choices. Anything else goes in the box below it.
 - **Height** turns into proportions (leg length, torso, head size); the cm values are a guide, since a studio shot on its own has nothing to measure against.
 - **Outfit** (empty = plain black underwear), **Notes** (tattoos, a tan …), **Frame** (9:16 or 3:4, 8 MP) and **Generations** (1–4 takes).
 - The shot is always a relaxed, front-facing studio pose on a plain light-grey wall and floor in soft daylight, like a real, unretouched photo: sharp face, hair and body edges, smooth matte skin.
@@ -24,7 +24,9 @@ That image is the **Body front** for *Ghost H3 Character Sheet*.
 4. Press **Run**. Everything you didn't mention (face, hair, pose, clothes, background, light) stays the same.
 5. **Keep Detail** (automatic) keeps the untouched parts pixel-exact, so there are no ghosted edges and no texture drift, even after several edits, and the edit comes back at the full size of the original. Colour changes you asked for (a tan) stay. **Compare** in the Gallery shows a before/after slider.
 
-Good to know: the body text goes **straight to H3**, without the 27B prompt enhancer (it made bodies generic). The exact prompt is in **Final prompt sent to H3**.
+Good to know: the body choices are written as comparisons (*hips wider than her shoulders*), which the model follows best; very extreme bodies still come out a little softened. The body text goes **straight to H3**, without the 27B prompt enhancer (it made bodies generic). The exact prompt is in **Final prompt sent to H3**.
+
+**Models:** the loader nodes sit in the **MODELS** group at the bottom left (model, text encoder, VAE, prompt enhancer). Pick another file in a loader to use a different version of a model.
 
 ### Theme
 The **GhostAI Workflow** card (top left) shows the workflow's name (click to rename) and a **Theme** button: *Ghost*, *Dune*, *Amethyst*, *Ocean* or *Moss*. A theme recolours every panel, node and group, and is saved with the workflow.
