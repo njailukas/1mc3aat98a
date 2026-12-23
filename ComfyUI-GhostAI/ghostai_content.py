@@ -733,6 +733,20 @@ class GhostAIContent:
             key = "body:" + key + ":" + h8(body_ref)
         return R.character_words(pe, face_ref, key, _parse_json, body_ref)
 
+    def char_build(self, pe, angles, used, char_pics, person):
+        """The character's body in words (R.character_build, cached by the body front image); "" without a body front."""
+        from . import ghostai_recreate as R
+        import hashlib
+        if not angles.get("body_front"):
+            return ""
+        body_ref = char_pics[used.index("body_front")] if "body_front" in used else _load(angles["body_front"])
+        key = "build3:" + hashlib.sha1(np.ascontiguousarray((body_ref[0, ::8, ::8].numpy() * 255).astype(np.uint8)).tobytes()).hexdigest()
+        try:
+            return R.character_build(pe, body_ref, key, _parse_json, person)
+        except Exception as e:  # a photo is never lost over this: without it the body comes from the pictures alone
+            print(f"[GhostAI] content: body shape not read ({type(e).__name__}: {e})")
+            return ""
+
     def pick_for(self, angles, framing, head, body, notes, expression, face_first=False):
         """The character angles for the shot and the expression shot that fits it: (used, expr)."""
         headless = {k for k, v in angles.items() if k.startswith("body_") and k != "body_front" and neck_down(v)}
@@ -790,7 +804,9 @@ class GhostAIContent:
         keep = "; ".join(x for x in (worn, kept) if x)
         text = R.recreate_prompt(read, list(range(1, len(used) + 1)), [LABELS[k].lower() for k in used], notes,
                                  words.get("hair", ""), words.get("marks", ""), light_num, figure=figure,
-                                 head=headwear_line(read.get("headwear"), notes), keep=keep)
+                                 head=headwear_line(read.get("headwear"), notes), keep=keep,
+                                 build="" if framing == "face" else self.char_build(pe, angles, used, char_pics,
+                                                                                    words.get("person")))
         if expr:
             text += " " + expr_line(used.index(expr) + 1, expr)
         elif (read.get("expression") or "").strip():

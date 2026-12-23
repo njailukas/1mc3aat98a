@@ -154,13 +154,16 @@ def who_line(char_nums, labels):
             "brightness, same colour), never the even, bright, front-facing light of the reference shots.")
 
 
-def recreate_prompt(d, char_nums, labels, notes, hair="", marks="", light_num=None, figure=False, head="", keep=""):
+def recreate_prompt(d, char_nums, labels, notes, hair="", marks="", light_num=None, figure=False, head="", keep="",
+                    build=""):
     """The H3 prompt: who (reference shots), then the photo read section by section, the note, the character's own hair
     and marks, and the photo as a light / pose guide (<Picture light_num>)."""
     d = {k: no_tattoos(v) for k, v in dict(d).items()}
     for k in ("lighting", "look"):
         d[k] = plain(d.get(k))
     s = [who_line(char_nums, labels), "A real photograph of this person that recreates the following photo exactly:"]
+    if build:  # said twice: here, before the photo's description pulls the body toward the person in the photo, and below
+        s.insert(1, f"This person's body, as the reference shots show it: {build.rstrip('.')}.")
     for key, lab in SECTIONS:
         v = no_hair((d.get(key) or "").strip()).rstrip(".")
         if v:
@@ -177,6 +180,12 @@ def recreate_prompt(d, char_nums, labels, notes, hair="", marks="", light_num=No
     if keep:  # what the Character Sheet keeps (glasses, piercings, tied hair, Always keep notes): part of who they are
         s.append(f"They always have, exactly as in the reference shots and in the same place: {keep.rstrip('.')}. This is "
                  "part of who they are, not part of the clothes, and it stays on in this photo too.")
+    if build:  # the body in words (see character_build): from pictures alone H3 drifts to an average body
+        s.append(f"Their body is their own, exactly as in the reference shots: {build.rstrip('.')}. It is never slimmer, "
+                 "smaller or more average than in the reference shots, and it is not the body of the person in the "
+                 "original photo. It has this size and shape inside the clothes described: the clothes stay exactly as "
+                 "described and cover what they cover in the photo, and nothing is removed, opened, shortened or made "
+                 "tighter to show the body.")
     if marks:
         s.append(f"Their skin is exactly as in the reference shots, with every mark in the same place: {marks.rstrip('.')}. "
                  "These marks are part of who they are and stay clearly visible in any light; they are not makeup.")
@@ -321,6 +330,58 @@ HAIR_TASK = ("Look at the person in <Picture 1>, for an image prompt. Return one
 BODY_MARKS = (" <Picture 2> is the same person's whole body: take the \"marks\" from both pictures, including every tattoo "
               "and mark on the arms, hands, legs, torso and back, each with its exact place and side.")
 
+
+
+# The character's body in words (2026-12-22). The body used to reach H3 only as reference pictures ("their body shape
+# comes from the reference shots"), and a body that only comes from pictures drifts to an average one: the same
+# character on the same photos kept a very large bust in one run and lost it in the next. Said in words (the Body
+# Builder's own, which compare each part to the others) it held. Read once from the body front, cached like the hair.
+BUILD_TASK = ("<Picture 1> is a full-body studio photo of one {n} in underwear. Describe ONLY the shape of the body. For each "
+              "part below, pick the ONE option whose description fits what you see best, and answer with the option's name. "
+              "Parts and options (each list goes from the smallest to the largest):\n{parts}\nLook at the real size of each "
+              "part compared with the rest of the body: do not flatter and do not default to the middle option. Return one "
+              "JSON object with exactly these keys: {keys}.")
+# height: a studio shot has nothing to measure it against. stomach, glutes: the reader got them wrong (visible abs on a
+# soft stomach), and words about them changed the clothes (first test: trousers left off, a dress opened)
+BUILD_SKIP = ("height", "stomach", "glutes")
+
+
+def character_build(pe_clip, body_ref, key, read_json, person="woman"):
+    """The character's body as one line of words (the Body Builder's wording), from the 27B reader, cached in
+    user/ghostai_hair_cache.json under key. "" when it cannot be read."""
+    import json
+    from .ghostai_body import BODY, describe_body
+    sex = "man" if person == "man" else "woman"
+    path = os.path.join(folder_paths.get_user_directory(), "ghostai_hair_cache.json")
+    try:
+        cache = json.load(open(path))
+    except (OSError, ValueError):
+        cache = {}
+    if isinstance(cache.get(key), dict) and isinstance(cache[key].get("picks"), dict):
+        return describe_body(cache[key]["picks"], "", sex) if cache[key]["picks"] else ""
+    from comfy_extras.nodes_textgen import TextGenerateV2
+    parts = {k: list(v) for k, v in BODY[sex].items() if k not in BUILD_SKIP}
+    # the options with their descriptions: from the names alone the reader called a small bust "medium" (2026-12-22)
+    task = BUILD_TASK.format(n=sex, keys=", ".join(f'"{k}"' for k in parts), parts="\n".join(
+        f'"{k}":\n' + "\n".join(f'  - "{o}": {d}' for o, d in BODY[sex][k].items()) for k in parts))
+    out = TextGenerateV2.execute(
+        clip=pe_clip, prompt=task, max_length=4096, thinking=False, use_default_template=True,
+        system_prompt="Answer with exactly one JSON object and nothing else.", images={"image1": body_ref},
+        sampling_mode={"sampling_mode": "on", "temperature": 0.3, "top_k": 20, "top_p": 0.95, "min_p": 0.0,
+                       "repetition_penalty": 1.0, "presence_penalty": 0.0, "seed": 1})
+    d = read_json(out[0])
+    picks = {k: str(d.get(k)).strip().lower() for k in parts if str(d.get(k)).strip().lower() in parts[k]} if isinstance(d, dict) else {}
+    if len(picks) < 3:
+        print(f"[GhostAI] content: could not read the body shape: {str(out[0])[:300]}")
+        return ""
+    text = describe_body(picks, "", sex)
+    print(f"[GhostAI] content: body (from the body front): {picks}")
+    cache[key] = {"picks": picks}
+    try:
+        json.dump(cache, open(path, "w"), indent=1)
+    except OSError:
+        pass
+    return text
 
 
 def character_words(pe_clip, face_ref, key, read_json, body_ref=None):
